@@ -9,12 +9,14 @@ The source is a ticket reference, such as `#14` or `PSD-123`, or else **this**: 
 The landing is `pr` or `here`; a ticket defaults to `pr`, and `this` defaults to `here`.
 
 For a ticket, claim it per the repo's tracker doc, then read its parent spec if it has one.
-For `here`, note HEAD as the review's fixed point, and commit and push all work to the checked-out branch.
-For `pr`, fetch origin and add a worktree beside the repo, at an absolute path, on a new branch from `origin/main` named after the ticket number, if any, and a short slug.
-Brief every subagent with that path, commit and push all work there, and take `origin/main` as the review's fixed point.
-Keep the branch linear: to catch up with `main`, run `git fetch origin`, rebase onto `origin/main`, and push with `git push --force-with-lease`.
+`<default>` is the repo's default branch, the one `git ls-remote --symref origin HEAD` names, and `<branch>` is the branch the work lands on.
+For `here`, `<branch>` is the checked-out branch: note HEAD as the review's fixed point, and commit and push all work to it.
+For `pr`, fetch origin and add a worktree beside the repo, at an absolute path, on a new `<branch>` from `origin/<default>` named after the ticket number, if any, and a short slug.
+Brief every subagent with that path, commit and push all work there, and take `origin/<default>` as the review's fixed point.
+Push with `git push origin HEAD:<branch>`: a branch started from `origin/<default>` tracks it, so a bare `git push` aims at the default branch.
+Keep the branch linear: to catch up with the default branch, run `git fetch origin`, rebase onto `origin/<default>`, and push with `git push --force-with-lease origin HEAD:<branch>`.
 A rebase conflict that needs a decision: run `git rebase --abort` and hand it back.
-Catch up this way before the review, before opening the PR, and whenever a push is rejected or the PR falls behind `main`.
+Catch up this way before the review, before opening the PR, and whenever a push is rejected or the PR falls behind the default branch.
 
 Build with the `tdd` skill at the seams the spec's Testing Decisions assign, and change existing tests only as they say.
 Without a spec, read the tests that cover the code you touch and pick the seam yourself: the interface of the deepest module that owns the behavior.
