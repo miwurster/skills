@@ -15,6 +15,16 @@ Each axis runs in its own sub-agent, and the report keeps them side by side with
 Commits the current changes with a Conventional Commits message.
 A ticket in the scope is optional.
 
+### `implement`
+
+Implements one ticket, or the work the session just decided, at the seams its spec assigns, then reviews and fixes it.
+It lands on the checked-out branch or through a PR from its own worktree.
+
+### `implement-spec`
+
+Implements a whole spec: parallel implementer subagents work through the ticket graph onto one integration branch.
+The full checks and one code review run over that branch, and it lands as one PR.
+
 ### `no-comments`
 
 A comment gate: it decides which comments stay, and sweeps files or a diff for the rest.
@@ -25,7 +35,7 @@ A comment that excuses a hack turns into a reshape of the code, and one that gua
 A test value gate: each contract keeps one owner test at the strongest boundary.
 It vets every new or changed test, and audits a suite for junk proof and test-only production seams, with an HTML report.
 
-`code-review`, `no-comments` and `test-audit` are adapted from other repos and carry upstream's `LICENSE` in their folder.
+`code-review`, `implement`, `implement-spec`, `no-comments` and `test-audit` are adapted from other repos and carry upstream's `LICENSE` in their folder.
 Each one's `README.md` names its source.
 
 ### Install
@@ -33,7 +43,7 @@ Each one's `README.md` names its source.
 Install a skill into a project with [`skills`](https://github.com/vercel-labs/skills):
 
 ```sh
-DISABLE_TELEMETRY=1 npx skills add miwurster/skills -a claude-code --copy -s code-review -s conventional-commit -s no-comments -s test-audit
+DISABLE_TELEMETRY=1 npx skills add miwurster/skills -a claude-code --copy -s code-review -s conventional-commit -s implement -s implement-spec -s no-comments -s test-audit
 ```
 
 Commit `.claude/skills/` and `skills-lock.json`.

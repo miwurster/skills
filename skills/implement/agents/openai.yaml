@@ -1,0 +1,5 @@
+interface:
+  display_name: "Implement"
+  short_description: "Build a ticket or this session's decision"
+policy:
+  allow_implicit_invocation: false

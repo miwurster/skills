@@ -1,0 +1,5 @@
+interface:
+  display_name: "Implement Spec"
+  short_description: "Build a spec's tickets into one PR"
+policy:
+  allow_implicit_invocation: false
