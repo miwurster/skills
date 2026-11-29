@@ -5,16 +5,18 @@ disable-model-invocation: true
 ---
 
 You are given a spec whose tickets describe how to implement it.
+The arguments may also name a **repo**, such as `in web-app`; the repo is that one, found the way the session's home repo lists its repos, and otherwise the repo of the working directory.
+The spec and ticket references, the tracker doc, every worktree and every check belong to the repo.
 The goal is the entire spec implemented on a single **integration branch**, landed as one PR that closes the spec and every ticket.
 The tickets form a **task graph** of blocking relationships, so a **frontier** of tickets is always ready to grab.
 
-Start every subagent with a fresh context window.
+Start every subagent with a fresh context window, briefed with the absolute paths of the repo and of the worktree it works in.
 Keep communication to and from subagents sparse: pass **context pointers** to the spec, tickets and commits in place of their content.
 Run **implementer subagents** in the background, for maximum concurrency.
 Hold every brief and every review fix to this: every new or changed test passes the Authoring gate of the `test-audit` skill, and every comment the Categories of the `no-comments` skill.
 
-`<default>` is the repo's default branch, the one `git ls-remote --symref origin HEAD` names, and `<branch>` is the integration branch.
-Push it from its worktree with `git push origin HEAD:<branch>`: a branch started from `origin/<default>` tracks it, so a bare `git push` aims at the default branch.
+`<default>` is the repo's default branch, the one `git ls-remote --symref origin HEAD` names when run in the repo, and `<branch>` is the integration branch.
+Push `<branch>` from its worktree with `git push origin HEAD:<branch>`: a branch started from `origin/<default>` tracks it, so a bare `git push` aims at the default branch.
 Keep the branch linear: to catch up with the default branch, run `git fetch origin`, rebase onto `origin/<default>`, and push with `git push --force-with-lease origin HEAD:<branch>`.
 A rebase conflict that needs a decision: run `git rebase --abort` and hand it back.
 Catch up this way where the steps say, and whenever a push of the integration branch is rejected or its PR falls behind the default branch.
@@ -22,9 +24,9 @@ Catch up this way where the steps say, and whenever a push of the integration br
 ## Steps
 
 1. Claim the spec per the repo's tracker doc, then read it and its tickets and map the task graph.
-2. Fetch origin and create the integration branch from `origin/<default>` in a worktree beside the repo, at an absolute path.
+2. Fetch the repo's origin and create the integration branch from `origin/<default>` in a worktree beside the repo, at an absolute path.
    Only the integration branch reaches origin.
-3. Start an implementer subagent for each frontier ticket, in its own worktree on a local branch `ticket-<N>`, briefed to:
+3. Start an implementer subagent for each frontier ticket, in its own worktree beside the repo on a local branch `ticket-<N>`, briefed to:
    - confirm its worktree is based on the integration branch, and reset onto it if not;
    - claim its ticket per the repo's tracker doc;
    - build with the `tdd` skill at the seams the spec's Testing Decisions assign, and change existing tests only as they say;

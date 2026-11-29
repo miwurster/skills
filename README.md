@@ -18,12 +18,12 @@ A ticket in the scope is optional.
 ### `implement`
 
 Implements one ticket, or the work the session just decided, at the seams its spec assigns, then reviews and fixes it.
-It lands on the checked-out branch or through a PR from its own worktree.
+It lands through a PR from its own worktree, in the working directory's repo or one the arguments name.
 
 ### `implement-spec`
 
 Implements a whole spec: parallel implementer subagents work through the ticket graph onto one integration branch.
-The full checks and one code review run over that branch, and it lands as one PR.
+The full checks and one code review run over that branch, and it lands as one PR, in the working directory's repo or one the arguments name.
 
 ### `no-comments`
 
