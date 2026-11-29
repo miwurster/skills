@@ -8,7 +8,7 @@ The arguments name a **source** and a **landing**.
 The source is a ticket reference, such as `#14` or `PSD-123`, or else **this**: the work the arguments name, as this session decided it.
 The landing is `pr` or `here`; a ticket defaults to `pr`, and `this` defaults to `here`.
 
-For a ticket, claim it and mark it started per the repo's tracker doc, then read its parent spec if it has one.
+For a ticket, claim it per the repo's tracker doc, then read its parent spec if it has one.
 For `here`, note HEAD as the review's fixed point, and commit and push all work to the checked-out branch.
 For `pr`, fetch origin and add a worktree beside the repo, at an absolute path, on a new branch from origin/main named after the ticket number, if any, and a short slug; brief every subagent with that path, commit and push all work there, and take its merge-base with origin/main as the review's fixed point.
 

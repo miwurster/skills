@@ -15,12 +15,12 @@ Hold every brief and every review fix to this: every new or changed test passes 
 
 ## Steps
 
-1. Read the spec and its tickets per the repo's tracker doc, and map the task graph.
+1. Claim the spec per the repo's tracker doc, then read it and its tickets and map the task graph.
 2. Fetch origin and create the integration branch from origin/main in a worktree beside the repo, at an absolute path.
    Only the integration branch reaches origin.
 3. Start a fresh implementer subagent for each frontier ticket, in its own worktree on a local branch `ticket-<N>`, briefed to:
    - confirm its worktree is based on the integration branch, and reset onto it if not;
-   - claim its ticket and mark it started per the repo's tracker doc;
+   - claim its ticket per the repo's tracker doc;
    - build with the `tdd` skill at the seams the spec's Testing Decisions assign, and change existing tests only as they say;
    - run only the checks its change affects;
    - tick the ticket's checkboxes once their criteria hold;
