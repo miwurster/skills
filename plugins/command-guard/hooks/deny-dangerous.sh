@@ -420,12 +420,14 @@ parse_command() {
   while [[ $DENY_CMD == *"$NL" ]]; do DENY_CMD=${DENY_CMD%"$NL"}; done
 }
 
-# True when a segment does nothing but delete Dependabot's branches on origin:
-# git [-C <path>] push [origin] (--delete|-d) dependabot-<x> …, or the
-# :dependabot-<x> refspec. triage-dependency-bumps closes the bot MRs and deletes
-# their branches; every other remote delete stays on the denylist (rule 6b).
+# True when a segment does nothing but delete bot branches on origin:
+# git [-C <path>] push [origin] (--delete|-d) <branch> …, or the :<branch>
+# refspec, each <branch> a Dependabot one (dependabot-<x>) or a CI fixer's own
+# (ci-fixers/<x>). triage-dependency-bumps deletes the bot MRs' branches, and a
+# CI fixer deletes its branch once its MR is merged or closed; every other
+# remote delete stays on the denylist (rule 6b).
 # Only -C passes: -c could repoint origin (-c remote.origin.url=…).
-dependabot_delete() {
+bot_branch_delete() {
   local tok refs=0 deletes=0
   set -- $1
   [ "$1" = git ] || return 1
@@ -446,10 +448,10 @@ dependabot_delete() {
       :*) deletes=1; tok=${tok#:} ;;
     esac
     case "$tok" in
-      dependabot-*) ;;
+      dependabot-?*|ci-fixers/?*) ;;
       *) return 1 ;;
     esac
-    case "$tok" in *[!A-Za-z0-9._/-]*) return 1 ;; esac
+    case "$tok" in *[!A-Za-z0-9._/-]*|*..*) return 1 ;; esac
     refs=$((refs+1))
   done
   [ "$deletes" = 1 ] && [ "$refs" -gt 0 ]
@@ -701,7 +703,7 @@ check_command() {
   [ -z "$CMD" ] && exit 0
   RUN_DIR=${RUN_DIR:-$PWD}
 
-  # --- exemption: deleting Dependabot's branches -----------------------------
+  # --- exemption: deleting bot branches -------------------------------------
   # With an exempt segment present, the denylist sees the other segments only,
   # one per line, so a delete of anything else in the same command still matches.
   # Otherwise it sees the whole command line minus data-only heredoc bodies.
@@ -710,7 +712,7 @@ check_command() {
   exempt=0
   rest=""
   while IFS= read -r segment; do
-    if dependabot_delete "$segment"; then exempt=1; else rest="$rest$segment
+    if bot_branch_delete "$segment"; then exempt=1; else rest="$rest$segment
 "; fi
   done <<SEGMENTS
 $SEGMENTS
