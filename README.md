@@ -48,7 +48,7 @@ It needs `jq`; without it every command passes.
 
 - It denies the irreversible: `rm -rf /`, `dd`, `git push --force`, `gh` and `glab repo delete`, and credential reads.
 - It allows only reads for `kubectl`, `gcloud`, `aws`, `terraform`, `terragrunt`, `helm` and `stripe`.
-- It denies the zsh-only expansions that Claude Code's own parser cannot check, `${(f)…}` and `$=VAR`.
+- It denies the zsh-only `${(f)…}` expansion, which Claude Code's own parser cannot check.
 - It reads a shell script the command runs, such as `bash deploy.sh` or `./deploy.sh`, and the command `ssh` runs remotely, and applies the first two rules to them.
 
 A blocked command ends in one of two ways:
