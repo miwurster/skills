@@ -25,10 +25,12 @@ Hold every brief and every review fix to this: every new or changed test passes 
    - run only the checks its change affects;
    - tick the ticket's checkboxes once their criteria hold;
    - comment every decision it had to invent on the spec, each with what it chose and why;
-   - commit to `ticket-<N>` and merge the integration branch tip into it before reporting done.
-4. Once an implementer completes, a **merger subagent** merges its local `ticket-<N>` branch, which every worktree of the repo shares, into the integration branch and pushes it.
-5. When a merge widens the frontier, start implementers for the newly ready tickets.
-6. Once every ticket is merged, run every verification check the repo names on the integration branch, then the `code-review` skill since its merge-base with origin/main.
+   - commit to `ticket-<N>` and rebase it onto the integration branch tip before reporting done.
+4. Once an implementer completes, a **merger subagent** fast-forwards the integration branch to its local `ticket-<N>` branch, which every worktree of the repo shares, with `git merge --ff-only`, and pushes it.
+   When the fast-forward fails because another ticket landed meanwhile, it rebases `ticket-<N>` onto the new tip and fast-forwards again.
+   The integration branch's history stays linear, so the PR lands with Rebase and merge.
+5. When a landed ticket widens the frontier, start implementers for the newly ready tickets.
+6. Once every ticket has landed, run every verification check the repo names on the integration branch, then the `code-review` skill since its merge-base with origin/main.
 7. In one fresh implementer subagent, fix and push everything the review finds that a person need not decide; a person decides only product behavior a ticket leaves open, a trade-off between two documented rules, or a departure from a ticket's wording.
    Comment each finding left for a person on the spec.
 8. After the review fixes are pushed, open the PR for the integration branch, marked as closing the spec and every ticket on merge; the session's home repo says how a PR is opened and written.
