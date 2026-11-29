@@ -38,9 +38,14 @@
 # is the team's status quo, while failing open there restores terraform apply.
 
 set -f  # no globbing: command text is data, never patterns to expand
+# bash 5.2 reads & in a ${var//pattern/replacement} as the match; here it is text.
+shopt -u patsub_replacement 2>/dev/null
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+# dirname without its process: the hook runs before every Bash call, and on a
+# Mac with endpoint security each process start costs tens of milliseconds.
+case "$0" in */*) HOOK_DIR=${0%/*} ;; *) HOOK_DIR=. ;; esac
+HOOK_DIR="$(cd "${HOOK_DIR:-/}" && pwd)"
 PATTERNS_FILE="$HOOK_DIR/dangerous-patterns.txt"
 ALLOW_FILE="$HOOK_DIR/readonly-clis.txt"
 CREDENTIALS_FILE="$HOOK_DIR/credential-patterns.txt"
@@ -70,7 +75,7 @@ UNCHECKABLE="\\\$\\{\\([^)]*\\)"
 # CLI is still visible: "do kubectl delete pod" in a for loop runs kubectl.
 PREFIX_RUNNERS=" sudo env command exec time nice ionice stdbuf timeout watch
 if then else elif while until do ! { "
-PREFIX_RUNNERS=" $(printf '%s ' $PREFIX_RUNNERS)"
+PREFIX_RUNNERS=" ${PREFIX_RUNNERS//$'\n'/ } "
 
 # Shells that run a script file named as their first argument.
 SCRIPT_SHELLS=" bash sh zsh dash ksh "
@@ -95,7 +100,7 @@ VALUE_FLAGS=" -n --namespace --context --kubeconfig --cluster --user -o --output
 --profile --endpoint-url --query --ca-bundle --cli-read-timeout --cli-connect-timeout
 --api-key --project-name --config --log-level --device-name "
 # One line, so the flag opening each continuation line still matches " $tok ".
-VALUE_FLAGS=" $(printf '%s ' $VALUE_FLAGS)"
+VALUE_FLAGS=" ${VALUE_FLAGS//$'\n'/ } "
 
 # Flags that take a value after a guarded CLI only. A prefix runner reads them
 # differently (command -p, watch --color), so command_of must not skip past them.
@@ -216,60 +221,89 @@ alternation() {
 }
 
 # The command line with heredoc bodies dropped: a body is data (a commit message,
-# a file written with cat), not a command. $2 lists the commands that run their
-# heredoc; a line naming one of them keeps its body visible. A << inside quotes
-# or a comment is text, but one inside a $(…) or `…` in double quotes is code.
-strip_heredocs() {
-  alternation "$2"
-  printf '%s\n' "$1" | awk -v runner="$ALTERNATION" '
-    BEGIN { ctx = "T" }
-    function top() { return substr(ctx, length(ctx)) }
-    function push(c) { ctx = ctx c }
-    function pop() { if (length(ctx) > 1) ctx = substr(ctx, 1, length(ctx) - 1) }
-    skip {
-      line = $0
-      if (dash) sub(/^\t+/, "", line)
-      if (line == delim) skip = 0
-      next
-    }
-    {
+# a file written with cat), not a command. strip(runner) takes the alternation of
+# the commands that run their heredoc; a line naming one of them keeps its body
+# visible. A << inside quotes or a comment is text, but one inside a $(…) or `…`
+# in double quotes is code. It reads the input lines from L[1..NL].
+STRIP_AWK='
+  function top() { return substr(ctx, length(ctx)) }
+  function push(c) { ctx = ctx c }
+  function pop() { if (length(ctx) > 1) ctx = substr(ctx, 1, length(ctx) - 1) }
+  function strip(runner,   out, k, s, line, skip, delim, dash, start, len, i, n, c, t) {
+    ctx = "T"; out = ""
+    for (k = 1; k <= NL; k++) {
+      s = L[k]
+      if (skip) {
+        line = s
+        if (dash) sub(/^\t+/, "", line)
+        if (line == delim) skip = 0
+        continue
+      }
       start = 0
-      n = length($0)
+      n = length(s)
       for (i = 1; i <= n; i++) {
-        c = substr($0, i, 1); t = top()
+        c = substr(s, i, 1); t = top()
         if (t == "S") { if (c == "\047") pop(); continue }
         if (t == "A") { if (c == "\\") i++; else if (c == "\047") pop(); continue }
         if (c == "\\") { i++; continue }
         if (t == "D") {
           if (c == "\"") pop()
           else if (c == "`") push("B")
-          else if (substr($0, i, 2) == "$(") { push("P"); i++ }
+          else if (substr(s, i, 2) == "$(") { push("P"); i++ }
           continue
         }
-        if (c == "\047") { push(substr($0, i - 1, 1) == "$" ? "A" : "S"); continue }
+        if (c == "\047") { push(substr(s, i - 1, 1) == "$" ? "A" : "S"); continue }
         if (c == "\"") { push("D"); continue }
         if (c == "`") { if (t == "B") pop(); else push("B"); continue }
         if (c == "(") { if (t == "P") push("P"); continue }
         if (c == ")") { if (t == "P") pop(); continue }
-        if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[[:space:];&|(]/)) break
-        if (substr($0, i, 3) == "<<<") { i += 2; continue }
-        if (substr($0, i, 2) == "<<") {
-          if (!start && match(substr($0, i), /^<<-?[[:space:]]*["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+        if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[[:space:];&|(]/)) break
+        if (substr(s, i, 3) == "<<<") { i += 2; continue }
+        if (substr(s, i, 2) == "<<") {
+          if (!start && match(substr(s, i), /^<<-?[[:space:]]*["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
             start = i; len = RLENGTH
             i += len - 1
-            if (substr($0, start, len) ~ /["\047][A-Za-z_][A-Za-z0-9_]*$/) i++
+            if (substr(s, start, len) ~ /["\047][A-Za-z_][A-Za-z0-9_]*$/) i++
           } else i++
           continue
         }
       }
-      if (start && $0 !~ ("(^|[[:space:];&|(`\"\047])([^[:space:]]*/)?(" runner ")([[:space:]<;&|)]|$)")) {
-        delim = substr($0, start, len)
+      if (start && s !~ ("(^|[[:space:];&|(`\"\047])([^[:space:]]*/)?(" runner ")([[:space:]<;&|)]|$)")) {
+        delim = substr(s, start, len)
         dash = (substr(delim, 3, 1) == "-")
         sub(/^<<-?[[:space:]]*["\047]?/, "", delim)
         skip = 1
       }
-      print
-    }'
+      out = out s "\n"
+    }
+    return out
+  }
+  # Text split into the segments stage 2 inspects, one per line: separators
+  # count only outside quotes.
+  function segments(buf,   out, seg, quote, i, c) {
+    for (i = 1; i <= length(buf); i++) {
+      c = substr(buf, i, 1)
+      if (quote != "") { if (c == quote) quote = ""; seg = seg c; continue }
+      if (c == "\"" || c == "\047") { quote = c; seg = seg c; continue }
+      # The & of a redirection (2>&1, &>file) joins, it does not separate.
+      if (c == "&" && (substr(buf, i - 1, 1) == ">" || substr(buf, i + 1, 1) == ">")) { seg = seg c; continue }
+      if (index(";&|`()\n", c)) { out = out seg "\n"; seg = ""; continue }
+      seg = seg c
+    }
+    return out seg "\n"
+  }
+  { L[++NL] = $0 }'
+
+# $1 with the heredoc bodies dropped that the commands in $2 do not run, in
+# STRIPPED. Without a << there is no body, so no awk either.
+strip_heredocs() {
+  case "$1" in
+    *'<<'*) ;;
+    *) STRIPPED=$1; return ;;
+  esac
+  alternation "$2"
+  STRIPPED=$(printf '%s\n' "$1" | awk -v runner="$ALTERNATION" "$STRIP_AWK"'
+    END { printf "%s", strip(runner) }')
 }
 
 # Script text $1 with the text of its quoted strings dropped, since a script
@@ -341,25 +375,49 @@ drop_data_quotes() {
     END { if (quote != "") add(str); flush("\n"); printf "%s", unquoted }'
 }
 
-# The command line split into the segments stage 2 inspects: heredoc bodies
-# dropped, and separators honored only outside quotes. Both carry data, not
-# commands, so a guarded CLI named there is prose, not an invocation. A wrapper
-# or ssh runs its heredoc, so that body stays visible.
-segments() {
-  strip_heredocs "$1" "$HEREDOC_SHELLS" | awk '
-    { buf = buf $0 "\n" }
-    END {
-      for (i = 1; i <= length(buf); i++) {
-        c = substr(buf, i, 1)
-        if (quote != "") { if (c == quote) quote = ""; seg = seg c; continue }
-        if (c == "\"" || c == "\047") { quote = c; seg = seg c; continue }
-        # The & of a redirection (2>&1, &>file) joins, it does not separate.
-        if (c == "&" && (substr(buf, i - 1, 1) == ">" || substr(buf, i + 1, 1) == ">")) { seg = seg c; continue }
-        if (index(";&|`()\n", c)) { print seg; seg = ""; continue }
-        seg = seg c
-      }
-      print seg
-    }'
+SOH=$'\001'
+NL=$'\n'
+SEPARATOR_GLOB='[;&|`()]'
+
+# The command line in CMD read for stage 1 and stage 2, in one awk run at most:
+# DENY_CMD is the command line minus data-only heredoc bodies, SEGMENTS its
+# segments for stage 2, heredoc bodies dropped and separators honored only
+# outside quotes. Both carry data, not commands, so a guarded CLI named there is
+# prose, not an invocation. A wrapper or ssh runs its heredoc, so that body
+# stays visible; for the denylist an interpreter's body does too.
+parse_command() {
+  local out
+  case "$CMD" in
+    *'<<'*|*\'*|*\"*|*"$SOH"*) ;;
+    *)
+      # No heredoc and no quotes: every separator splits, a redirection's & aside.
+      DENY_CMD=$CMD
+      out=${CMD//>&/>$SOH}
+      out=${out//&>/$SOH>}
+      out=${out//$SEPARATOR_GLOB/$NL}
+      out=${out//$SOH/&}
+      while [[ $out == *"$NL" ]]; do out=${out%"$NL"}; done
+      SEGMENTS=$out
+      return ;;
+  esac
+  if [[ $CMD == *"$SOH"* ]]; then
+    # SOH marks where DENY_CMD ends in the awk output, so a command holding one
+    # is read in two runs.
+    strip_heredocs "$CMD" "$HEREDOC_SHELLS $INTERPRETERS"
+    DENY_CMD=$STRIPPED
+    alternation "$HEREDOC_SHELLS"
+    SEGMENTS=$(printf '%s\n' "$CMD" | awk -v runner="$ALTERNATION" "$STRIP_AWK"'
+      END { printf "%s", segments(strip(runner)) }')
+    return
+  fi
+  alternation "$HEREDOC_SHELLS $INTERPRETERS"
+  local deny_runner=$ALTERNATION
+  alternation "$HEREDOC_SHELLS"
+  out=$(printf '%s\n' "$CMD" | awk -v deny_runner="$deny_runner" -v runner="$ALTERNATION" "$STRIP_AWK"'
+    END { printf "%s\001%s", strip(deny_runner), segments(strip(runner)) }')
+  DENY_CMD=${out%%"$SOH"*}
+  SEGMENTS=${out#*"$SOH"}
+  while [[ $DENY_CMD == *"$NL" ]]; do DENY_CMD=${DENY_CMD%"$NL"}; done
 }
 
 # True when a segment does nothing but delete Dependabot's branches on origin:
@@ -446,7 +504,7 @@ cd_target() {
 # put it through the whole guard, so bash deploy.sh cannot carry what the guard
 # denies inline. $1 = kind and path from script_of, $2 = directory it runs in.
 inspect_script() {
-  local kind=${1%% *} path=${1#* } dir=$2 file reason first
+  local kind=${1%% *} path=${1#* } dir=$2 file reason first script_dir text
   [ "$SCRIPT_DEPTH" -lt "$MAX_SCRIPT_DEPTH" ] || return 0
   path=${path#[\"\']}; path=${path%[\"\']}
   case "$path" in
@@ -465,20 +523,27 @@ inspect_script() {
   [ "$(wc -c < "$file")" -le "$MAX_SCRIPT_BYTES" ] || return 0
   grep -Iq . "$file" 2>/dev/null || return 0
   if [ "$kind" = exec ]; then
-    first=$(head -n 1 "$file")
+    IFS= read -r first < "$file"
     case "$first" in
       '#!'*) printf '%s\n' "$first" | grep -qE '^#!.*[/[:space:]](ba|z|da|k)?sh([[:space:]]|$)' || return 0 ;;
     esac
   fi
   # Comment lines dropped and continuation lines joined, so a script reads like
   # the one-line commands the guard was written for.
-  reason=$(awk '
+  # jq reads the text as Claude Code would send it: invalid UTF-8 turns into U+FFFD.
+  text=$(awk '
       /^[[:space:]]*#/ { next }
       { if (sub(/\\$/, "")) { buf = buf $0 " "; next } print buf $0; buf = "" }
-      END { if (buf != "") print buf }' "$file" |
-    jq -Rsc --arg d "$dir" '{tool_input:{command:.},cwd:$d}' |
-    GUARD_SCRIPT_DEPTH=$((SCRIPT_DEPTH+1)) GUARD_IN_SCRIPT=1 GUARD_SCRIPT_DIR=$(dirname "$file") \
-      /bin/bash "$HOOK_DIR/deny-dangerous.sh" 2>&1 >/dev/null)
+      END { if (buf != "") print buf }' "$file" | jq -Rsj .)
+  # dirname, without the process: file always holds a /.
+  script_dir=${file%/*}
+  while [[ $script_dir == */ ]]; do script_dir=${script_dir%/}; done
+  script_dir=${script_dir:-/}
+  reason=$( (
+    SCRIPT_DEPTH=$((SCRIPT_DEPTH+1)) IN_SCRIPT=1 GUARD_SCRIPT_DIR=$script_dir
+    CMD=$text RUN_DIR=$dir
+    check_command
+  ) 2>&1 >/dev/null)
   nested_block $? "Blocked by the command guard: the script $path runs a command the guard denies. $reason"
 }
 
@@ -555,9 +620,11 @@ inspect_remote() {
   local reason
   remote_command_of
   [ -n "$REMOTE_CMD" ] && [ "$SCRIPT_DEPTH" -lt "$MAX_SCRIPT_DEPTH" ] || return 0
-  reason=$(jq -nc --arg c "$REMOTE_CMD" --arg d "$RUN_DIR" '{tool_input:{command:$c},cwd:$d}' |
-    GUARD_SCRIPT_DEPTH=$((SCRIPT_DEPTH+1)) GUARD_IN_SCRIPT=$IN_SCRIPT GUARD_REMOTE=1 \
-      /bin/bash "$HOOK_DIR/deny-dangerous.sh" 2>&1 >/dev/null)
+  reason=$( (
+    SCRIPT_DEPTH=$((SCRIPT_DEPTH+1)) REMOTE=1
+    CMD=$REMOTE_CMD
+    check_command
+  ) 2>&1 >/dev/null)
   nested_block $? "Blocked by the command guard: the command ssh runs on $SSH_HOST is one the guard denies. $reason"
 }
 
@@ -577,6 +644,190 @@ load_allowlist() {
   done < "$ALLOW_FILE"
 }
 
+# The patterns of file $1, comment and blank lines left out, in PATTERNS.
+read_patterns() {
+  local pattern
+  PATTERNS=()
+  [ -r "$1" ] || return 0
+  while IFS= read -r pattern; do
+    case "$pattern" in ''|\#*) continue ;; esac
+    PATTERNS[${#PATTERNS[@]}]=$pattern
+  done < "$1"
+}
+
+# Whether DENY_CMD matches any of the patterns $@, in one grep: 0 yes, 1 no,
+# 2 when grep cannot compile one of them.
+grep_any() {
+  [ $# -gt 0 ] || return 1
+  printf '%s\n' "$DENY_CMD" | grep -qE "${@/#/-e}" 2>/dev/null
+}
+
+# The first of the patterns in SEARCH from index $1 to before $2 that DENY_CMD
+# matches, in MATCHED. Halves the range with one grep per step, so a hit costs
+# a handful of greps, not one per pattern; a range grep cannot compile is
+# searched in its halves, down to the one pattern that fails on its own.
+first_in() {
+  local lo=$1 hi=$2 mid status
+  if [ $((hi - lo)) -eq 1 ]; then
+    printf '%s\n' "$DENY_CMD" | grep -qE -- "${SEARCH[$lo]}" 2>/dev/null || return 1
+    MATCHED=${SEARCH[$lo]}
+    return 0
+  fi
+  mid=$(((lo + hi) / 2))
+  grep_any "${SEARCH[@]:$lo:$((mid - lo))}"
+  status=$?
+  [ "$status" -ne 1 ] && first_in "$lo" "$mid" && return 0
+  first_in "$mid" "$hi"
+}
+
+# The pattern of file $1 that DENY_CMD matches, in MATCHED. One grep for all
+# patterns; only a hit, or a pattern grep cannot compile, goes on to name the
+# match.
+first_match() {
+  MATCHED=""
+  read_patterns "$1"
+  SEARCH=("${PATTERNS[@]}")
+  [ ${#SEARCH[@]} -gt 0 ] || return 1
+  grep_any "${SEARCH[@]}"
+  [ $? -ne 1 ] || return 1
+  first_in 0 ${#SEARCH[@]}
+}
+
+# Inspects the command line in CMD, run in RUN_DIR, and exits: 0 allows it, any
+# block ends as the header describes. A script or an ssh command goes through
+# it again in a subshell, at SCRIPT_DEPTH + 1.
+check_command() {
+  while [[ $CMD == *$'\n' ]]; do CMD=${CMD%$'\n'}; done
+  [ -z "$CMD" ] && exit 0
+  RUN_DIR=${RUN_DIR:-$PWD}
+
+  # --- exemption: deleting Dependabot's branches -----------------------------
+  # With an exempt segment present, the denylist sees the other segments only,
+  # one per line, so a delete of anything else in the same command still matches.
+  # Otherwise it sees the whole command line minus data-only heredoc bodies.
+  parse_command
+  [ "$IN_SCRIPT" = 1 ] && DENY_CMD=$(drop_data_quotes "$DENY_CMD")
+  exempt=0
+  rest=""
+  while IFS= read -r segment; do
+    if dependabot_delete "$segment"; then exempt=1; else rest="$rest$segment
+"; fi
+  done <<SEGMENTS
+$SEGMENTS
+SEGMENTS
+  [ "$exempt" = 1 ] && DENY_CMD=$rest
+
+  # --- stage 1: denylist, matched against the command line in DENY_CMD -------
+  # Every credential pattern is a denylist line, but one grep over both files
+  # holds without that: no hit there is no hit in either.
+  read_patterns "$CREDENTIALS_FILE"
+  SEARCH=("${PATTERNS[@]}")
+  read_patterns "$PATTERNS_FILE"
+  grep_any "${SEARCH[@]}" "${PATTERNS[@]}"
+  if [ $? -ne 1 ]; then
+    # Credential reads first, so a command that also matches another pattern is
+    # still explained only.
+    first_match "$CREDENTIALS_FILE" &&
+      explain_only "Blocked by the command guard: this command reads a credential (pattern $MATCHED in plugins/command-guard/hooks/credential-patterns.txt of miwurster/skills)."
+    first_match "$PATTERNS_FILE" &&
+      hand_over "Blocked by the command guard: this command is on the dangerous-command denylist (pattern $MATCHED in plugins/command-guard/hooks/dangerous-patterns.txt of miwurster/skills)."
+  fi
+
+  # --- polling a background task: the harness already notifies on completion -
+  # An until/while loop that sleeps, in a command naming a Claude Code background
+  # task's output file (<claude temp dir>/…/tasks/<id>.output), directly or via a
+  # variable set in the same command. A one-shot cat or tail of the file passes.
+  # A script body is not what Claude Code parses or polls with, so the poll and
+  # stage 3 checks are for the command line alone.
+  [ "$SCRIPT_DEPTH" -gt 0 ] && CHECK_CMD="" || CHECK_CMD=$CMD
+  case "$CHECK_CMD" in
+    *tasks/*.output*)
+      strip_heredocs "$CMD" "$WRAPPERS"
+      POLL_CMD=$STRIPPED
+      if printf '%s\n' "$POLL_CMD" | grep -qE -- "$TASK_OUTPUT_RE" &&
+         printf '%s\n' "$POLL_CMD" | grep -qE -- "$POLL_LOOP_RE" &&
+         printf '%s\n' "$POLL_CMD" | grep -qE -- "$SLEEP_RE"; then
+        echo "Blocked by the command guard: this loop polls a background task's output file. The task notifies you when it finishes; wait for that notification, then read the output file once." >&2
+        exit 2
+      fi ;;
+  esac
+
+  # --- stage 3: uncheckable, matched against the command minus data heredocs -
+  # Checked before stage 2 runs, but after the denylist, so an irreversible
+  # command keeps its own deny. The case filter keeps plain commands free of it.
+  case "$CHECK_CMD" in
+    *'${('*)
+      strip_heredocs "$CMD" "$WRAPPERS"
+      if printf '%s\n' "$STRIPPED" | grep -qE -- "$UNCHECKABLE"; then
+        echo "Blocked by the command guard: Claude Code cannot parse zsh's \${(f)…} expansion, so this command would wait on a permission prompt. To pass a list of words to a command, pipe them into xargs, as in \`git diff --name-only | xargs pnpm prettier --write\`, or write the words out; then go on." >&2
+        exit 2
+      fi ;;
+  esac
+
+  # --- stage 2: read allowlist, matched per command segment -----------------
+  # Segment so an allowed read cannot smuggle a mutation: "cd /tmp && kubectl apply".
+  load_allowlist
+  alternation "$CLIS"
+  CLI_RE="(^|[^A-Za-z0-9_-])($ALTERNATION)([^A-Za-z0-9_-]|$)"
+  while IFS= read -r segment; do
+    [ -z "$segment" ] && continue
+    split_words "$segment"
+    command_of
+    command=$COMMAND
+    [ -z "$command" ] && continue
+    cd_target
+
+    if [ "$command" = ssh ]; then
+      inspect_remote
+      continue
+    fi
+
+    if [ "$REMOTE" = 0 ]; then
+      script_of
+      [ -n "$SCRIPT" ] && inspect_script "$SCRIPT" "$RUN_DIR"
+    fi
+
+    # A wrapper hides its payload from us, so any mention of a guarded CLI is
+    # enough. One grep for all of them; only a hit goes on to name the CLI.
+    case "$WRAPPERS" in
+      *" $command "*)
+        printf '%s\n' "$segment" | grep -qE -- "$CLI_RE"
+        if [ $? -ne 1 ]; then
+          for cli in $CLIS; do
+            printf '%s\n' "$segment" | grep -qE -- "(^|[^A-Za-z0-9_-])$cli([^A-Za-z0-9_-]|$)" &&
+              hand_over "Blocked by the command guard: a $cli command inside '$command' cannot be inspected, so it is denied."
+          done
+        fi
+        continue ;;
+    esac
+
+    for cli in $CLIS; do
+      [ "$command" = "$cli" ] || continue
+
+      [ -r "$ALLOW_FILE" ] ||
+        hand_over "Blocked by the command guard: the read allowlist ($ALLOW_FILE) is unreadable, so every $cli command is denied."
+
+      strip_flags "$COMMAND_AT"
+      args=$ARGS
+      allow=()
+      for i in "${!ALLOW_CLI[@]}"; do
+        [ "${ALLOW_CLI[$i]}" = "$cli" ] && allow[${#allow[@]}]="-e${ALLOW_RE[$i]}"
+      done
+
+      [ ${#allow[@]} -gt 0 ] && printf '%s\n' "$args" | grep -qE "${allow[@]}" ||
+        hand_over "Blocked by the command guard: only reads are allowed for $cli, and '$cli $args' is not one of them."
+    done
+  done <<SEGMENTS
+$SEGMENTS
+SEGMENTS
+
+  exit 0
+}
+
+TASK_OUTPUT_RE='/claude-[^/[:space:]]*/([^[:space:]]*/)?tasks/[A-Za-z0-9_-]+\.output'
+POLL_LOOP_RE='(^|[^A-Za-z0-9_.-])(until|while)[[:space:]]'
+SLEEP_RE='(^|[^A-Za-z0-9_.-])sleep[[:space:]]'
+
 # Without jq we cannot read the command: fail open rather than break agents.
 command -v jq >/dev/null 2>&1 || exit 0
 
@@ -584,139 +835,4 @@ command -v jq >/dev/null 2>&1 || exit 0
 # One jq call reads both fields; @sh quotes them for eval.
 CMD="" RUN_DIR=""
 eval "$(jq -r '@sh "CMD=\(.tool_input.command // .toolInput.command // .command // "") RUN_DIR=\(.cwd // "")"' 2>/dev/null)"
-while [[ $CMD == *$'\n' ]]; do CMD=${CMD%$'\n'}; done
-[ -z "$CMD" ] && exit 0
-RUN_DIR=${RUN_DIR:-$PWD}
-
-# --- exemption: deleting Dependabot's branches -------------------------------
-# With an exempt segment present, the denylist sees the other segments only,
-# one per line, so a delete of anything else in the same command still matches.
-# Otherwise it sees the whole command line minus data-only heredoc bodies.
-DENY_CMD=$(strip_heredocs "$CMD" "$HEREDOC_SHELLS $INTERPRETERS")
-[ "$IN_SCRIPT" = 1 ] && DENY_CMD=$(drop_data_quotes "$DENY_CMD")
-SEGMENTS=$(segments "$CMD")
-exempt=0
-rest=""
-while IFS= read -r segment; do
-  if dependabot_delete "$segment"; then exempt=1; else rest="$rest$segment
-"; fi
-done <<SEGMENTS
-$SEGMENTS
-SEGMENTS
-[ "$exempt" = 1 ] && DENY_CMD=$rest
-
-# --- stage 1: denylist, matched against the command line in DENY_CMD ---------
-# The pattern of file $1 that DENY_CMD matches, in MATCHED. One grep for all
-# patterns; only a hit, or a pattern grep cannot compile, goes through them one
-# by one to name the match.
-first_match() {
-  local pattern patterns=()
-  MATCHED=""
-  [ -r "$1" ] || return 1
-  while IFS= read -r pattern; do
-    case "$pattern" in ''|\#*) continue ;; esac
-    patterns[${#patterns[@]}]=$pattern
-  done < "$1"
-  [ ${#patterns[@]} -gt 0 ] || return 1
-  printf '%s\n' "$DENY_CMD" | grep -qE "${patterns[@]/#/-e}" 2>/dev/null
-  [ $? -ne 1 ] || return 1
-  for pattern in "${patterns[@]}"; do
-    if printf '%s\n' "$DENY_CMD" | grep -qE -- "$pattern" 2>/dev/null; then
-      MATCHED=$pattern
-      return 0
-    fi
-  done
-  return 1
-}
-
-# Credential reads first, so a command that also matches another pattern is
-# still explained only.
-first_match "$CREDENTIALS_FILE" &&
-  explain_only "Blocked by the command guard: this command reads a credential (pattern $MATCHED in plugins/command-guard/hooks/credential-patterns.txt of miwurster/skills)."
-first_match "$PATTERNS_FILE" &&
-  hand_over "Blocked by the command guard: this command is on the dangerous-command denylist (pattern $MATCHED in plugins/command-guard/hooks/dangerous-patterns.txt of miwurster/skills)."
-
-# --- polling a background task: the harness already notifies on completion ---
-# An until/while loop that sleeps, in a command naming a Claude Code background
-# task's output file (<claude temp dir>/…/tasks/<id>.output), directly or via a
-# variable set in the same command. A one-shot cat or tail of the file passes.
-TASK_OUTPUT_RE='/claude-[^/[:space:]]*/([^[:space:]]*/)?tasks/[A-Za-z0-9_-]+\.output'
-POLL_LOOP_RE='(^|[^A-Za-z0-9_.-])(until|while)[[:space:]]'
-SLEEP_RE='(^|[^A-Za-z0-9_.-])sleep[[:space:]]'
-# A script body is not what Claude Code parses or polls with, so the poll and
-# stage 3 checks are for the command line alone.
-[ "$SCRIPT_DEPTH" -gt 0 ] && CHECK_CMD="" || CHECK_CMD=$CMD
-case "$CHECK_CMD" in
-  *tasks/*.output*)
-    POLL_CMD=$(strip_heredocs "$CMD" "$WRAPPERS")
-    if printf '%s\n' "$POLL_CMD" | grep -qE -- "$TASK_OUTPUT_RE" &&
-       printf '%s\n' "$POLL_CMD" | grep -qE -- "$POLL_LOOP_RE" &&
-       printf '%s\n' "$POLL_CMD" | grep -qE -- "$SLEEP_RE"; then
-      echo "Blocked by the command guard: this loop polls a background task's output file. The task notifies you when it finishes; wait for that notification, then read the output file once." >&2
-      exit 2
-    fi ;;
-esac
-
-# --- stage 3: uncheckable, matched against the command minus data heredocs ---
-# Checked before stage 2 runs, but after the denylist, so an irreversible
-# command keeps its own deny. The case filter keeps plain commands free of it.
-case "$CHECK_CMD" in
-  *'${('*)
-    if strip_heredocs "$CMD" "$WRAPPERS" | grep -qE -- "$UNCHECKABLE"; then
-      echo "Blocked by the command guard: Claude Code cannot parse zsh's \${(f)…} expansion, so this command would wait on a permission prompt. To pass a list of words to a command, pipe them into xargs, as in \`git diff --name-only | xargs pnpm prettier --write\`, or write the words out; then go on." >&2
-      exit 2
-    fi ;;
-esac
-
-# --- stage 2: read allowlist, matched per command segment -------------------
-# Segment so an allowed read cannot smuggle a mutation: "cd /tmp && kubectl apply".
-load_allowlist
-while IFS= read -r segment; do
-  [ -z "$segment" ] && continue
-  split_words "$segment"
-  command_of
-  command=$COMMAND
-  [ -z "$command" ] && continue
-  cd_target
-
-  if [ "$command" = ssh ]; then
-    inspect_remote
-    continue
-  fi
-
-  if [ "$REMOTE" = 0 ]; then
-    script_of
-    [ -n "$SCRIPT" ] && inspect_script "$SCRIPT" "$RUN_DIR"
-  fi
-
-  # A wrapper hides its payload from us, so any mention of a guarded CLI is enough.
-  case "$WRAPPERS" in
-    *" $command "*)
-      for cli in $CLIS; do
-        printf '%s\n' "$segment" | grep -qE -- "(^|[^A-Za-z0-9_-])$cli([^A-Za-z0-9_-]|$)" &&
-          hand_over "Blocked by the command guard: a $cli command inside '$command' cannot be inspected, so it is denied."
-      done
-      continue ;;
-  esac
-
-  for cli in $CLIS; do
-    [ "$command" = "$cli" ] || continue
-
-    [ -r "$ALLOW_FILE" ] ||
-      hand_over "Blocked by the command guard: the read allowlist ($ALLOW_FILE) is unreadable, so every $cli command is denied."
-
-    strip_flags "$COMMAND_AT"
-    args=$ARGS
-    allow=()
-    for i in "${!ALLOW_CLI[@]}"; do
-      [ "${ALLOW_CLI[$i]}" = "$cli" ] && allow[${#allow[@]}]="-e${ALLOW_RE[$i]}"
-    done
-
-    [ ${#allow[@]} -gt 0 ] && printf '%s\n' "$args" | grep -qE "${allow[@]}" ||
-      hand_over "Blocked by the command guard: only reads are allowed for $cli, and '$cli $args' is not one of them."
-  done
-done <<SEGMENTS
-$SEGMENTS
-SEGMENTS
-
-exit 0
+check_command

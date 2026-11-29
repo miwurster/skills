@@ -13,20 +13,23 @@ GUARD="$(cd "$(dirname "$0")" && pwd)/deny-dangerous.sh"
 pass=0
 fail=0
 checks=0
+CASES=()
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/results"
 
 # Records a case; run_checks runs them all in parallel once every script exists.
 check() { # $1 = expected: allow|rewrite|rewrite-xargs|handover|handover-hint|secret, $2 = command string, $3 = cwd (default /tmp)
+  CASES[${#CASES[@]}]=$1
+  CASES[${#CASES[@]}]=$2
+  CASES[${#CASES[@]}]=${3:-/tmp}
   checks=$((checks+1))
-  printf '%s\0%s\0%s\0%s\0' "$checks" "$1" "$2" "${3:-/tmp}" >> "$work/cases"
 }
 
-# One case, run by xargs: $1 = number, $2 = expected, $3 = command, $4 = cwd.
+# One case: $1 = number, $2 = expected, $3 = command, $4 = hook payload.
 run_check() {
-  local verdict=allow out code msg reason err
-  out=$(jq -cn --arg c "$3" --arg d "$4" '{tool_input:{command:$c},cwd:$d}' | "$GUARD" 2>"$RESULTS/$1.err")
+  local verdict=allow out code msg="" reason="" err
+  out=$(printf '%s' "$4" | "$GUARD" 2>"$RESULTS/$1.err")
   code=$?
   if [ "$code" -eq 2 ]; then
     verdict=rewrite
@@ -36,8 +39,7 @@ run_check() {
     verdict="exit-$code"
   elif [ -n "$out" ]; then
     verdict=malformed
-    msg=$(jq -r 'select(.hookSpecificOutput.permissionDecision == "deny") | .systemMessage' <<< "$out" 2>/dev/null)
-    reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<< "$out" 2>/dev/null)
+    eval "$(jq -r '@sh "msg=\(if .hookSpecificOutput.permissionDecision == "deny" then .systemMessage else "" end) reason=\(.hookSpecificOutput.permissionDecisionReason)"' <<< "$out" 2>/dev/null)"
     if [ "$msg" = "Command guard blocked this command. To run it yourself: ! $3" ] &&
        [[ $reason == *"Hand it over: give the user"* && $reason != *"send it again"* ]]; then
       verdict=handover
@@ -55,11 +57,26 @@ run_check() {
   fi
 }
 
+# A batch of cases, run by xargs: four arguments per case, as run_check takes them.
+run_batch() {
+  while [ $# -ge 4 ]; do
+    run_check "$1" "$2" "$3" "$4"
+    shift 4
+  done
+}
+
 run_checks() {
-  local i
+  local i cores batch
   export GUARD RESULTS="$work/results"
-  export -f run_check
-  xargs -0 -n 4 -P "$(sysctl -n hw.ncpu 2>/dev/null || nproc)" bash -c 'run_check "$@"' _ < "$work/cases"
+  export -f run_check run_batch
+  cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
+  # Four batches per core: few bash processes, yet a slow case cannot hold a core's share.
+  batch=$(((checks + cores * 4 - 1) / (cores * 4)))
+  # One jq run writes every payload: number, expected verdict, command and payload per case.
+  jq -nj '$ARGS.positional as $a | range(0; $a | length; 3) |
+      "\(. / 3 + 1)\u0000\($a[.])\u0000\($a[. + 1])\u0000\({tool_input: {command: $a[. + 1]}, cwd: $a[. + 2]} | tojson)\u0000"' \
+    --args "${CASES[@]}" > "$work/cases"
+  xargs -0 -n $((batch * 4)) -P "$cores" bash -c 'run_batch "$@"' _ < "$work/cases"
   for ((i = 1; i <= checks; i++)); do
     if [ -e "$RESULTS/$i.pass" ]; then
       pass=$((pass+1))
