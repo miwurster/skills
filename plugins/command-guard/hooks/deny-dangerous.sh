@@ -10,10 +10,12 @@
 #   2. Read allowlist  readonly-clis.txt — for a guarded CLI (each one that file
 #                      names) deny by default and allow only the named reads.
 #   3. Uncheckable     UNCHECKABLE below — deny what Claude Code's own command
-#                      parser cannot check (an interpreter fed by a heredoc, a
-#                      zsh-only expansion), which would otherwise wait on a
-#                      permission prompt, in bypass mode too, for hours in an
-#                      unattended run. The deny tells the agent how to rewrite it.
+#                      parser cannot check (zsh's ${(flags)…} and $=VAR
+#                      expansions), which would otherwise wait on a permission
+#                      prompt, in bypass mode too, for hours in an unattended
+#                      run. The deny names the rewrite. An interpreter fed by a
+#                      heredoc (python3 - <<'EOF') passes: Claude Code runs it
+#                      in bypass mode, and the denylist still reads its body.
 # Plus one habit check: a sleep loop polling a background task's output file is
 # denied, since Claude Code notifies the agent when that task finishes.
 # A shell script the command runs (bash x.sh, ./x.sh, source x.sh) goes through
@@ -61,10 +63,8 @@ SSH_VALUE_OPTS="bceilmopBDEFIJLOPQRSWw"
 # denylist keeps their heredoc bodies in view: os.system() runs what it names.
 INTERPRETERS=" python python3 node ruby perl php osascript deno bun "
 
-# Stage 3: an interpreter reading code from a heredoc or here-string, either
-# order around a pipe, and zsh's ${(flags)…} and $=VAR expansions.
-INTERP_RE='(python3?|node|ruby|perl|php|deno|bun|osascript)'
-UNCHECKABLE="(^|[^A-Za-z0-9_.-])$INTERP_RE([[:space:]][^;&|]*)?<<|<<[^;&]*\|[[:space:]]*([^[:space:]]*/)?$INTERP_RE([[:space:]]|$)|\\\$\\{\\([^)]*\\)|\\\$=[A-Za-z_{]"
+# Stage 3: zsh's ${(flags)…} and $=VAR expansions.
+UNCHECKABLE="\\\$\\{\\([^)]*\\)|\\\$=[A-Za-z_{]"
 
 # Commands and shell keywords that merely prefix the real one, so the guarded
 # CLI is still visible: "do kubectl delete pod" in a for loop runs kubectl.
@@ -661,9 +661,9 @@ esac
 # Checked before stage 2 runs, but after the denylist, so an irreversible
 # command keeps its own deny. The case filter keeps plain commands free of it.
 case "$CHECK_CMD" in
-  *'<<'*|*'${('*|*'$='*)
+  *'${('*|*'$='*)
     if strip_heredocs "$CMD" "$WRAPPERS" | grep -qE -- "$UNCHECKABLE"; then
-      echo "Blocked by the command guard: Claude Code cannot parse this command, so it would wait on a permission prompt. Edit files with the Edit or Write tool, and give each Bash call one plain POSIX command line; then go on." >&2
+      echo "Blocked by the command guard: Claude Code cannot parse zsh's \${(f)…} and \$=VAR expansions, so this command would wait on a permission prompt. To pass a list of words to a command, pipe them into xargs, as in \`git diff --name-only | xargs pnpm prettier --write\`, or write the words out; then go on." >&2
       exit 2
     fi ;;
 esac

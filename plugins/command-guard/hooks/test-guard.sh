@@ -1,7 +1,8 @@
 #!/bin/bash
 # Test harness for the command guard.
 # Runs commands through deny-dangerous.sh in the Claude Code payload shape and
-# asserts how each one ends: allow, rewrite (exit 2), handover (deny JSON whose
+# asserts how each one ends: allow, rewrite (exit 2), rewrite-xargs (exit 2 with a
+# reason naming the xargs pipe to use instead), handover (deny JSON whose
 # systemMessage carries the command), handover-hint (the same, plus the hint to
 # write out a shell expansion) or secret (deny JSON that leaves it out).
 # Run it after ANY edit to dangerous-patterns.txt, credential-patterns.txt or
@@ -17,18 +18,20 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/results"
 
 # Records a case; run_checks runs them all in parallel once every script exists.
-check() { # $1 = expected: allow|rewrite|handover|handover-hint|secret, $2 = command string, $3 = cwd (default /tmp)
+check() { # $1 = expected: allow|rewrite|rewrite-xargs|handover|handover-hint|secret, $2 = command string, $3 = cwd (default /tmp)
   checks=$((checks+1))
   printf '%s\0%s\0%s\0%s\0' "$checks" "$1" "$2" "${3:-/tmp}" >> "$work/cases"
 }
 
 # One case, run by xargs: $1 = number, $2 = expected, $3 = command, $4 = cwd.
 run_check() {
-  local verdict=allow out code msg reason
-  out=$(jq -cn --arg c "$3" --arg d "$4" '{tool_input:{command:$c},cwd:$d}' | "$GUARD" 2>/dev/null)
+  local verdict=allow out code msg reason err
+  out=$(jq -cn --arg c "$3" --arg d "$4" '{tool_input:{command:$c},cwd:$d}' | "$GUARD" 2>"$RESULTS/$1.err")
   code=$?
   if [ "$code" -eq 2 ]; then
     verdict=rewrite
+    err=$(cat "$RESULTS/$1.err")
+    [[ $2 == rewrite-xargs && $err == *"To pass a list of words to a command, pipe them into xargs"* ]] && verdict=rewrite-xargs
   elif [ "$code" -ne 0 ]; then
     verdict="exit-$code"
   elif [ -n "$out" ]; then
@@ -583,13 +586,14 @@ check handover $'cd /tmp\nkubectl apply -f x.yaml'
 check allow $'cd /tmp\nkubectl get pods'
 
 # ---- stage 3: what Claude Code's own parser cannot check ----
-check rewrite $'cd /repo && python3 - <<\'EOF\'\np=\'a.ts\'\ns=open(p).read()\nEOF'
-check rewrite $'python - <<EOF\nprint(1)\nEOF'
-check rewrite $'node <<EOF\nconsole.log(1)\nEOF'
-check rewrite $'cat <<\'EOF\' | python3\nprint(1)\nEOF'
-check rewrite $'perl <<< \'print 1\''
-check rewrite 'F=(${(f)"$(git diff --name-only)"}) && pnpm prettier --write $F'
-check rewrite 'pnpm prettier --write $=FILES'
+# An interpreter fed by a heredoc runs in bypass mode, so it passes.
+check allow $'cd /repo && python3 - <<\'EOF\'\np=\'a.ts\'\ns=open(p).read()\nEOF'
+check allow $'python - <<EOF\nprint(1)\nEOF'
+check allow $'node <<EOF\nconsole.log(1)\nEOF'
+check allow $'cat <<\'EOF\' | python3\nprint(1)\nEOF'
+check allow $'perl <<< \'print 1\''
+check rewrite-xargs 'F=(${(f)"$(git diff --name-only)"}) && pnpm prettier --write $F'
+check rewrite-xargs 'pnpm prettier --write $=FILES'
 check allow 'git diff --name-only | xargs pnpm prettier --write'
 check allow 'pnpm prettier --write a.ts b.ts && pnpm oxlint a.ts b.ts'
 check allow $'git commit -F - <<\'EOF\'\nfix: stop editing via python3 - <<EOF and ${(f)x}\nEOF'
