@@ -13,12 +13,16 @@ Keep communication to and from subagents sparse: pass **context pointers** to th
 Run **implementer subagents** in the background, for maximum concurrency.
 Hold every brief and every review fix to this: every new or changed test passes the Authoring gate of the `test-audit` skill, and every comment the Categories of the `no-comments` skill.
 
+Keep the branch linear: to catch up with `main`, run `git fetch origin`, rebase onto `origin/main`, and push with `git push --force-with-lease`.
+A rebase conflict that needs a decision: run `git rebase --abort` and hand it back.
+Catch up this way where the steps say, and whenever a push of the integration branch is rejected or its PR falls behind `main`.
+
 ## Steps
 
 1. Claim the spec per the repo's tracker doc, then read it and its tickets and map the task graph.
-2. Fetch origin and create the integration branch from origin/main in a worktree beside the repo, at an absolute path.
+2. Fetch origin and create the integration branch from `origin/main` in a worktree beside the repo, at an absolute path.
    Only the integration branch reaches origin.
-3. Start a fresh implementer subagent for each frontier ticket, in its own worktree on a local branch `ticket-<N>`, briefed to:
+3. Start an implementer subagent for each frontier ticket, in its own worktree on a local branch `ticket-<N>`, briefed to:
    - confirm its worktree is based on the integration branch, and reset onto it if not;
    - claim its ticket per the repo's tracker doc;
    - build with the `tdd` skill at the seams the spec's Testing Decisions assign, and change existing tests only as they say;
@@ -30,10 +34,10 @@ Hold every brief and every review fix to this: every new or changed test passes 
    When the fast-forward fails because another ticket landed meanwhile, it rebases `ticket-<N>` onto the new tip and fast-forwards again.
    The integration branch's history stays linear, so the PR lands with Rebase and merge.
 5. When a landed ticket widens the frontier, start implementers for the newly ready tickets.
-6. Once every ticket has landed, run every verification check the repo names on the integration branch, then the `code-review` skill since its merge-base with origin/main.
-7. In one fresh implementer subagent, fix and push everything the review finds that a person need not decide; a person decides only product behavior a ticket leaves open, a trade-off between two documented rules, or a departure from a ticket's wording.
+6. Once every ticket has landed, catch up the integration branch with `main`, run every verification check the repo names on it, then run the `code-review` skill since `origin/main`.
+7. In one implementer subagent working in the integration branch's worktree, fix and push everything the review finds that a person need not decide; a person decides only product behavior a ticket leaves open, a trade-off between two documented rules, or a departure from a ticket's wording.
    Comment each finding left for a person on the spec.
-8. After the review fixes are pushed, open the PR for the integration branch, marked as closing the spec and every ticket on merge; the session's home repo says how a PR is opened and written.
+8. Catch up with `main` again, then open the PR for the integration branch, marked as closing the spec and every ticket on merge; the session's home repo says how a PR is opened and written.
 9. Remove every worktree with its local branch, the integration branch's included.
 
-Done when every ticket's acceptance criteria hold and are ticked, every verification check passes on the integration branch after the review fixes, the PR is open with a body that matches its final diff, every ticket reads as awaiting human review, and no worktree or local branch of this run remains.
+Done when every ticket's acceptance criteria hold and are ticked, every verification check passes on the integration branch as last pushed, the PR is open with a body that matches its final diff, every ticket reads as awaiting human review, and no worktree or local branch of this run remains.
