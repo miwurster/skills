@@ -8,7 +8,7 @@ List findings most severe first, one block each.
   - `major`: a real defect worth a decision of its own.
   - `minor`: a worthwhile improvement with low risk either way.
 
-  Where the verify step rates it differently, it appends its own: `major (verifier: minor)`.
+  The verifier rates it fresh; where its rating differs, the report shows both: `major (verifier: minor)`.
 - **Claim**: one sentence stating the defect.
 - **Evidence kind**: `executed`, `read`, or `inferred`, defined under _Evidence kinds_.
 - **Evidence**: `file:line` references into the source as it stands at `HEAD`; open every file you cite and take the line number from the file, never from the diff.

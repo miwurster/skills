@@ -22,10 +22,14 @@ Without a spec, read the tests that cover the code you touch and pick the seam y
 For a bug, first write a test at that seam that goes red on the bug, then change the code.
 Every new or changed test passes the Authoring gate of the `test-audit` skill, and every comment the Categories of the `no-comments` skill.
 
-Once the work builds green, run the `code-review` skill since the fixed point.
-Fix everything it finds that a person need not decide; a person decides only product behavior the ticket leaves open, a trade-off between two documented rules, or a departure from the ticket's wording or this session's decision.
+Once the work builds green, run the `code-review` skill since the fixed point, and act on each finding its report shows in full by its Status:
+
+- Fix every `confirmed` finding a person need not decide, wherever it sits, a caller outside the ticket's scope included.
+- Leave for a person every `confirmed` finding that needs a decision and every `unresolved` blocker, with the verifier's Basis.
+
+A person decides only product behavior the ticket leaves open, a trade-off between two documented rules, or a departure from the ticket's wording or this session's decision.
 Decide every other judgment call the ticket, spec or session leaves open, and keep going.
-Record each with what you chose and why, together with every review finding left for a person: as a comment on the parent spec, else on the ticket, and for `this` in your final report in the chat.
+Record each with what you chose and why, together with the review's tally, such as `12 findings, 5 confirmed, 4 fixed, 2 need your decision`, and every finding left for a person in full: as a comment on the parent spec, else on the ticket, and for `this` in your final report in the chat.
 Once the review fixes are pushed, open the PR for the branch, marked as closing the ticket on merge if there is one, then remove the worktree and its local branch; the session's home repo says how a PR is opened and written.
 
 Done when every verification check the repo names passes on the pushed work, the review fixes are committed and pushed, the PR is open with a body that matches its final diff, no worktree or local branch of this run is left, and a ticket has every acceptance criterion holding and ticked and reads as awaiting human review.

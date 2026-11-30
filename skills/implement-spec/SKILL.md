@@ -39,8 +39,12 @@ Catch up this way where the steps say, and whenever a push of the integration br
    The integration branch's history stays linear, so the PR lands with Rebase and merge.
 5. When a landed ticket widens the frontier, start implementers for the newly ready tickets.
 6. Once every ticket has landed, catch up the integration branch with the default branch, run every verification check the repo names on it, then run the `code-review` skill since `origin/<default>`.
-7. In one implementer subagent working in the integration branch's worktree, fix and push everything the review finds that a person need not decide; a person decides only product behavior a ticket leaves open, a trade-off between two documented rules, or a departure from a ticket's wording.
-   Comment each finding left for a person on the spec.
+7. Act on each finding the review's report shows in full by its Status:
+   - In one implementer subagent working in the integration branch's worktree, fix and push every `confirmed` finding a person need not decide, wherever it sits, a caller outside a ticket's scope included.
+   - Leave for a person every `confirmed` finding that needs a decision and every `unresolved` blocker, with the verifier's Basis.
+
+   A person decides only product behavior a ticket leaves open, a trade-off between two documented rules, or a departure from a ticket's wording.
+   Comment on the spec the review's tally, such as `12 findings, 5 confirmed, 4 fixed, 2 need your decision`, and every finding left for a person in full.
 8. Catch up with the default branch again, then open the PR for the integration branch, marked as closing the spec and every ticket on merge; the session's home repo says how a PR is opened and written.
 9. Remove every worktree with its local branch, the integration branch's included.
 

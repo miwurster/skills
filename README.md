@@ -8,7 +8,8 @@ Each works in any repo, for anyone.
 ### `code-review`
 
 Reviews the changes since a fixed point along four separate axes: Standards, Spec, Correctness and Security.
-Each axis runs in its own sub-agent, and the report keeps them side by side without reranking; it fixes nothing.
+Each axis runs in its own sub-agent, an adversarial critic hunts what they all missed, and an adversarial verifier tries to refute every finding.
+The report keeps the axes side by side without reranking; it fixes nothing.
 
 ### `conventional-commit`
 

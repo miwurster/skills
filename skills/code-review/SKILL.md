@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along four axes: Standards (does the code follow this repo's documented coding standards?), Spec (does the code match what the originating issue/spec asked for?), Correctness (does it behave right?), and Security (does it open an attack path?). Runs every axis in a parallel sub-agent, verifies every finding with an independent one, and reports the axes side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along four axes: Standards (does the code follow this repo's documented coding standards?), Spec (does the code match what the originating issue/spec asked for?), Correctness (does it behave right?), and Security (does it open an attack path?). Runs every axis in a parallel sub-agent, sends an adversarial critic after what they missed, has an adversarial verifier try to refute every finding, and reports the axes side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
 ---
 
 Four-axis review of the diff between `HEAD` and a fixed point:
@@ -11,7 +11,7 @@ Four-axis review of the diff between `HEAD` and a fixed point:
 - **Security**: does the change introduce or widen an exploitable vulnerability?
 
 Each axis runs as a **parallel sub-agent** with a fresh context window, so the axes don't pollute each other.
-A fresh **verifier** per axis then tries to refute that axis's findings, and this skill aggregates the verified findings.
+An **adversarial** **critic** then hunts what every axis missed, an **adversarial** **verifier** tries to refute each finding, and this skill aggregates the verified findings.
 The review is a report: it fixes nothing, and it runs to the end without asking, so a caller can act on the findings.
 
 ## Process
@@ -48,32 +48,47 @@ Each prompt carries:
 
 Every axis reports in the format of [findings.md](findings.md); the axis file says so, and the prompt does not restate it.
 
-### 4. Verify
+### 4. Criticize and verify
 
-An axis checks its findings against its own reading of the code, so it can confirm its own error.
-For every axis that reported findings, spawn one **verifier** sub-agent with a fresh context; issue them all together, in the foreground.
-Each prompt carries:
+An axis checks its findings against its own reading of the code, so it can confirm its own error, and it looks only where its brief points.
+Once every axis has reported, issue these sub-agents together, each with a fresh context, in the foreground:
+
+- One **critic**, also when the axes found nothing, whose prompt carries:
+  - The absolute path of [critic.md](critic.md), with the instruction to read it and apply it as the complete brief.
+  - The diff command and the commit list.
+  - For **Spec**, the spec as step 3 passed it.
+  - The Claim of every axis finding, and nothing else of the axis reports, framed as known: find what is missing from this list.
+- One **verifier** for every axis that reported findings.
+
+Once the critic reports findings, spawn one more verifier for them.
+That is the last agent: the critic runs once, and its findings get no critic of their own.
+
+Every verifier prompt carries:
 
 - The absolute path of [verify.md](verify.md), with the instruction to read it and apply it as the complete brief.
 - The fixed point.
-- That axis's findings, every field as the axis wrote it.
+- Each finding's Claim, Evidence kind, Evidence and Rule, and no other field.
 - For **Spec** findings, the spec as step 3 passed it.
 
-The commit list and the rest of the axis report stay out of the prompt, so the verifier judges the code rather than the stated intent.
+Severity, Direction, the commit list and the rest of the report stay out of the prompt, so the verifier judges the code rather than the stated intent and rates the severity fresh.
 
-The step is done when every finding carries a Status.
+The step is done when every finding, the critic's included, carries a Status.
 
 ### 5. Aggregate
 
-Present the verified reports under `## Standards`, `## Spec`, `## Correctness` and `## Security`.
-Within each, list the `confirmed` and `unresolved` findings with Status and Basis, ordered by the verifier's severity where it set one, else the axis's.
-Then list the `refuted` ones under `Refuted`, each as its Claim and Basis, so the reader can overrule a verifier.
+Present the verified reports under `## Standards`, `## Spec`, `## Correctness` and `## Security`, with each critic finding in the axis the critic assigned it, marked "found by critic".
+Within each axis, show in full, with Status and Basis, every finding a person needs, ordered by the verifier's severity where it set one, else the reporter's:
+
+- every `confirmed` finding;
+- every `unresolved` finding whose severity, the verifier's where it set one, is `blocker`.
+
+Every other finding, `refuted` or `unresolved` below `blocker`, appears only in its axis's counts.
 Keep each axis's findings in its own section, because the axes are deliberately separate (see _Why separate axes_).
 
 Before reporting, run `git -C <repo> worktree prune` and remove any worktree under the temp directory that this review created.
 
-End with a one-line summary: per axis, the count of `confirmed`, `unresolved` and `refuted` findings, and the worst `confirmed` and worst `unresolved` finding _within each axis_ (if any).
-The summary names a worst finding per axis, never one across axes: that's the reranking the separation exists to prevent.
+End with a one-line summary that counts, per axis, the findings, the `confirmed` ones and the `unresolved` blockers, such as `Correctness: 12 findings, 5 confirmed, 1 unresolved blocker`.
+The summary stays within each axis and names no worst finding: a ranking across axes is the reranking the separation exists to prevent.
 
 ## Why separate axes
 
