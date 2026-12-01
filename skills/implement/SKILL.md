@@ -22,7 +22,7 @@ Without a spec, read the tests that cover the code you touch and pick the seam y
 For a bug, first write a test at that seam that goes red on the bug, then change the code.
 Every new or changed test passes the Authoring gate of the `test-audit` skill, and every comment the Categories of the `no-comments` skill.
 
-Once the work builds green, run the `code-review` skill since the fixed point, and act on each finding its report shows in full by its Status:
+Once the work builds green and is committed and pushed, run the `code-review` skill since the fixed point, and act on each finding its report shows in full by its Status:
 
 - Fix every `confirmed` finding a person need not decide, wherever it sits, a caller outside the ticket's scope included.
 - Leave for a person every `confirmed` finding that needs a decision and every `unresolved` blocker, with the verifier's Basis.
