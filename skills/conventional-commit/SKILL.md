@@ -28,7 +28,7 @@ The release column is what `semantic-release` bumps for that type.
 | `fix`      | bug fix                        | **patch** |
 | `perf`     | performance improvement        | **patch** |
 | `refactor` | code change, no feature or fix | none      |
-| `docs`     | documentation only             | none      |
+| `docs`     | docs that no release ships     | none      |
 | `style`    | formatting only, same meaning  | none      |
 | `test`     | add or correct tests           | none      |
 | `build`    | build system or dependencies   | none      |
@@ -39,6 +39,7 @@ The release column is what `semantic-release` bumps for that type.
 - The invocation names a type (a bare `feat`, `fix`, … or a `--feat`, `--fix`, … flag from the table): use it verbatim.
 - The user wants to **cut a release** ("cut a release", "ship a new version", or a clear equivalent): `feat` for a new capability, `perf` for a speedup, `fix` for everything else.
 - Otherwise: the type from the table that matches the change, whatever bump it causes.
+- Text that ships in a released artifact, such as a web page, a prompt, a skill or content baked into an image, is `fix` or `feat`, never `docs`: `docs` cuts no release, so the change never reaches its users.
 
 ## Scope
 
