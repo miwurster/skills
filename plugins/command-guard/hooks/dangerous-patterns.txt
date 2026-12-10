@@ -1,7 +1,7 @@
 # command guard — dangerous-command denylist.
 # One POSIX-ERE regex (grep -E) per line. Blank lines and # comments are ignored.
 # Allow by default, deny the irreversible. Taken from davidondrej/skills (MIT, see
-# dangerous-patterns.LICENSE) and kept comparable to it, so upstream updates stay a cheap diff; groups 11 and 12 are ours.
+# dangerous-patterns.LICENSE) and kept comparable to it, so upstream updates stay a cheap diff; groups 11 and up are ours.
 # After any edit run ./test-guard.sh — it must end "failed: 0".
 # Guarded-CLI reads live in readonly-clis.txt, not here.
 # A match is handed over to the user to run, except a credential read, which
@@ -102,3 +102,8 @@ api\.render\.com/[^[:space:]"'|;&]*/(connection-info|env-vars|env-groups|secret-
 (^|[;&|[:space:]])git[[:space:]]+-[^;&|]*[[:space:]]push[^;&|]*[[:space:]]\+[A-Za-z0-9._/-]
 (^|[;&|[:space:]])git[[:space:]]+-[^;&|]*[[:space:]]push[^;&|]*[[:space:]](--delete|-d)([[:space:]]|$)
 (^|[;&|[:space:]])git[[:space:]]+-[^;&|]*[[:space:]]push[^;&|]*[[:space:]]:[A-Za-z0-9._/-]
+
+# 14. Render CLI sessions straight into a running service or datastore: a
+# shell on the instance, or a database or Key Value client. Global flags such as
+# -o json or --confirm may stand before the subcommand.
+(^|[;&|[:space:]])render([[:space:]]+-[^[:space:];&|]*([[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?)*[[:space:]]+(psql|pgcli|kv-cli|ssh)([[:space:]]|$)
