@@ -86,4 +86,3 @@ A test that already fails at the baseline may be catching a real bug: reproduce 
    Done when every new, fixed, or moved assertion has a caught mutation, the owner and sibling tests are green, the repo's own checks pass, and the diff has been reviewed.
 5. **Hand off** in the chat:
    causes found, contracts retained, proof run and its cost, production versus test lines removed, and follow-ups.
-   Commit and push only when the user asks.
