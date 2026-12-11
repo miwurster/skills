@@ -5,6 +5,7 @@
 # reason naming the xargs pipe to use instead), handover (deny JSON whose
 # systemMessage carries the command), handover-hint (the same, plus the hint to
 # write out a shell expansion) or secret (deny JSON that leaves it out).
+# check_says also asserts a text the agent's reason must contain.
 # Run it after ANY edit to dangerous-patterns.txt, credential-patterns.txt or
 # readonly-clis.txt. Must end "failed: 0".
 #   bash plugins/command-guard/hooks/test-guard.sh
@@ -20,48 +21,59 @@ mkdir "$work/results"
 
 # Records a case; run_checks runs them all in parallel once every script exists.
 check() { # $1 = expected: allow|rewrite|rewrite-xargs|handover|handover-hint|secret, $2 = command string, $3 = cwd (default /tmp)
+  check_says "$1" "" "$2" "$3"
+}
+
+check_says() { # $1 = expected verdict, $2 = text the reason must contain, $3 = command string, $4 = cwd (default /tmp)
   CASES[${#CASES[@]}]=$1
-  CASES[${#CASES[@]}]=$2
-  CASES[${#CASES[@]}]=${3:-/tmp}
+  CASES[${#CASES[@]}]=$3
+  CASES[${#CASES[@]}]=${4:-/tmp}
+  # Prefixed, since BSD xargs drops an empty argument.
+  CASES[${#CASES[@]}]="=$2"
   checks=$((checks+1))
 }
 
-# One case: $1 = number, $2 = expected, $3 = command, $4 = hook payload.
+# One case: $1 = number, $2 = expected, $3 = command, $4 = hook payload, $5 = "="
+# and the text the reason must contain. A reason states the guard's prefix once, however deep
+# the block.
 run_check() {
-  local verdict=allow out code msg="" reason="" err
+  local verdict=allow out code msg="" reason="" prefix="Blocked by the command guard:" want=${5#=}
   out=$(printf '%s' "$4" | "$GUARD" 2>"$RESULTS/$1.err")
   code=$?
   if [ "$code" -eq 2 ]; then
     verdict=rewrite
-    err=$(cat "$RESULTS/$1.err")
-    [[ $2 == rewrite-xargs && $err == *"To pass a list of words to a command, pipe them into xargs"* ]] && verdict=rewrite-xargs
+    reason=$(cat "$RESULTS/$1.err")
+    [[ $2 == rewrite-xargs && $reason == *"Write the words out, or pipe them into xargs"* ]] && verdict=rewrite-xargs
   elif [ "$code" -ne 0 ]; then
     verdict="exit-$code"
   elif [ -n "$out" ]; then
     verdict=malformed
     eval "$(jq -r '@sh "msg=\(if .hookSpecificOutput.permissionDecision == "deny" then .systemMessage else "" end) reason=\(.hookSpecificOutput.permissionDecisionReason)"' <<< "$out" 2>/dev/null)"
     if [ "$msg" = "Command guard blocked this command. To run it yourself: ! $3" ] &&
-       [[ $reason == *"Hand it over: give the user"* && $reason != *"send it again"* ]]; then
+       [[ $reason == *"and it over: give the user"* && $reason != *"send it again"* ]]; then
       verdict=handover
     elif [ "$msg" = "Command guard blocked this command. To run it yourself: ! $3" ] &&
-         [[ $reason == *"with every value written out. Otherwise hand it over. To hand it over: give the user"* ]]; then
+         [[ $reason == *"with every value written out. Otherwise, hand it over: give the user"* ]]; then
       verdict=handover-hint
-    elif [[ $msg == *credential* && $msg != *"$3"* && $reason == *"Explain to the user"* ]]; then
+    elif [[ $msg == *credential* && $msg != *"$3"* && $reason == *"xplain to the user"* ]]; then
       verdict=secret
     fi
+    [[ $reason == *"$prefix"*"$prefix"* ]] && verdict="$verdict-with-repeated-prefix"
   fi
-  if [ "$verdict" = "$2" ]; then
+  if [ "$verdict" = "$2" ] && [[ $reason == *"$want"* ]]; then
     : > "$RESULTS/$1.pass"
+  elif [ "$verdict" = "$2" ]; then
+    printf 'FAIL reason lacks "%s" : %s\n  reason: %s\n' "$want" "$3" "$reason" > "$RESULTS/$1.fail"
   else
     echo "FAIL expected=$2 got=$verdict : $3" > "$RESULTS/$1.fail"
   fi
 }
 
-# A batch of cases, run by xargs: four arguments per case, as run_check takes them.
+# A batch of cases, run by xargs: five arguments per case, as run_check takes them.
 run_batch() {
-  while [ $# -ge 4 ]; do
-    run_check "$1" "$2" "$3" "$4"
-    shift 4
+  while [ $# -ge 5 ]; do
+    run_check "$1" "$2" "$3" "$4" "$5"
+    shift 5
   done
 }
 
@@ -72,11 +84,12 @@ run_checks() {
   cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
   # Four batches per core: few bash processes, yet a slow case cannot hold a core's share.
   batch=$(((checks + cores * 4 - 1) / (cores * 4)))
-  # One jq run writes every payload: number, expected verdict, command and payload per case.
-  jq -nj '$ARGS.positional as $a | range(0; $a | length; 3) |
-      "\(. / 3 + 1)\u0000\($a[.])\u0000\($a[. + 1])\u0000\({tool_input: {command: $a[. + 1]}, cwd: $a[. + 2]} | tojson)\u0000"' \
+  # One jq run writes every payload: number, expected verdict, command, payload
+  # and expected text per case.
+  jq -nj '$ARGS.positional as $a | range(0; $a | length; 4) |
+      "\(. / 4 + 1)\u0000\($a[.])\u0000\($a[. + 1])\u0000\({tool_input: {command: $a[. + 1]}, cwd: $a[. + 2]} | tojson)\u0000\($a[. + 3])\u0000"' \
     --args "${CASES[@]}" > "$work/cases"
-  xargs -0 -n $((batch * 4)) -P "$cores" bash -c 'run_batch "$@"' _ < "$work/cases"
+  xargs -0 -n $((batch * 5)) -P "$cores" bash -c 'run_batch "$@"' _ < "$work/cases"
   for ((i = 1; i <= checks; i++)); do
     if [ -e "$RESULTS/$i.pass" ]; then
       pass=$((pass+1))
@@ -93,8 +106,8 @@ check handover 'rm -rf /*'
 check handover 'rm -rf ~'
 check handover 'rm -rf ~/'
 check handover 'rm -rf ~/*'
-check handover-hint 'rm -rf $HOME'
-check handover-hint 'rm -rf "$HOME"'
+check handover 'rm -rf $HOME'
+check handover 'rm -rf "$HOME"'
 check handover 'rm -rf /Users'
 check handover 'rm --recursive --force /'
 check handover 'cd /tmp && rm -rf ~'
@@ -122,6 +135,16 @@ check handover 'git push origin --delete main'
 check handover 'git push -d origin feature-x'
 check handover 'git push origin :main'
 check handover 'git push origin +main'
+# a denylist hit names its group's rule, not the regex
+check_says handover 'under "6. rewriting remote git history (--force-with-lease stays allowed)" in plugins/command-guard/hooks/dangerous-patterns.txt of miwurster/skills.' 'git push -f'
+check_says handover 'under "1. rm aimed at root, the whole home folder, or the whole /Users tree" in' 'rm -rf ~'
+# a force push names the lease push the guard allows
+check_says handover 'If the push only replaces your own earlier push of this branch, push with --force-with-lease instead of --force, -f or a +branch refspec; the guard allows that. Otherwise, hand it over:' 'git push --force origin feature'
+check_says handover 'under "13. rewriting remote git history, git options before push (--force-with-lease stays allowed)"' 'git -C ../repo push origin +feature'
+check_says handover 'push with --force-with-lease instead' 'git -C ../repo push origin +feature'
+# the expansion hint names both exemptions, and only where one can apply
+check_says handover-hint 'If the written-out command is a read the guard allows, or a delete of dependabot-* or ci-fixers/* branches on origin, send it again with every value written out.' 'git -C ../repo push origin --delete $br'
+check_says handover 'this command is on the dangerous-command denylist, under "1. rm aimed at root, the whole home folder, or the whole /Users tree" in plugins/command-guard/hooks/dangerous-patterns.txt of miwurster/skills. Hand it over:' 'rm -rf $HOME'
 # 6b exemption: deleting Dependabot's branches only
 check allow 'git push origin --delete dependabot-npm_and_yarn-dot--eslint-10.12.0'
 check allow 'git push origin --delete dependabot-maven-dot--a-1.0 dependabot-helm-helm-loki-loki-18.13.8'
@@ -197,6 +220,7 @@ check handover 'gh api repos/acme/skills --method DELETE'
 check handover 'gh api --method=delete /repos/x/y'
 check handover 'gh repo edit acme/skills --visibility public'
 check secret 'gh auth token'
+check_says secret 'this command reads a credential, under "9. gh token exfil" in plugins/command-guard/hooks/credential-patterns.txt of miwurster/skills. If you need the credential only to authenticate a call, let the CLI that holds it make the call, such as gh api, or aws with its configured profile, so the secret stays out of the conversation. Otherwise, explain to the user' 'gh auth token | pbcopy'
 check handover 'glab repo delete acme/skills'
 check handover 'glab release delete v1.0.0'
 check handover 'glab variable delete SONARQUBE_TOKEN'
@@ -457,6 +481,9 @@ check allow 'STRIPE_API_KEY=sk_test_x stripe customers list | jq .data'
 
 # ---- read allowlist: mutations BLOCKED ----
 check handover 'kubectl apply -f deploy.yaml'
+# a read-allowlist block quotes the arguments sent and points at the reads allowed
+check_says handover "it allows only reads for kubectl, and the kubectl arguments 'apply -f x.yaml' are not a read. If a read answers what you need, run that read instead; the reads it allows are the kubectl lines of $(dirname "$GUARD")/readonly-clis.txt. Otherwise, hand it over:" 'kubectl -n prod apply -f x.yaml'
+check_says handover-hint 'the reads it allows are the kubectl lines of' 'kubectl delete pod $POD'
 check handover 'kubectl delete pod web-123'
 check handover 'kubectl -n prod delete deployment web'
 check handover 'kubectl patch deployment web -p "{}"'
@@ -596,6 +623,8 @@ check handover 'cd /tmp && terraform apply'
 check handover 'helm template ./chart | kubectl apply -f -'
 check handover 'kubectl get pods; kubectl delete pod web'
 check handover 'bash -c "kubectl delete pod web"'
+# a wrapped read is pointed at running it directly
+check_says handover "it cannot see the kubectl command that 'bash' runs. If that kubectl command is a read, run it on its own instead, outside 'bash' and with every argument written out, so the guard can check it. Otherwise, hand it over:" 'bash -c "kubectl get pods"'
 check handover 'sh -c "terraform apply"'
 check handover 'eval "kubectl apply -f x.yaml"'
 check handover 'kubectl get pods -o name | xargs kubectl delete pod'
@@ -661,6 +690,7 @@ check allow $'node <<EOF\nconsole.log(1)\nEOF'
 check allow $'cat <<\'EOF\' | python3\nprint(1)\nEOF'
 check allow $'perl <<< \'print 1\''
 check rewrite-xargs 'F=(${(f)"$(git diff --name-only)"}) && pnpm prettier --write $F'
+check_says rewrite "Claude Code cannot parse zsh's \${(flags)…} expansion, such as \${(f)…}, so this command would wait on a permission prompt. Write the words out" 'echo ${(j:,:)arr}'
 check allow 'pnpm prettier --write $=FILES'
 check allow 'git diff --name-only | xargs pnpm prettier --write'
 check allow 'pnpm prettier --write a.ts b.ts && pnpm oxlint a.ts b.ts'
@@ -742,6 +772,10 @@ check handover 'bash py-heredoc.sh' "$scripts"
 check handover 'bash quoted-heredoc.sh' "$scripts"
 check handover 'bash single-quoted-heredoc.sh' "$scripts"
 check allow 'bash heredoc-data.sh' "$scripts"
+# a nested block states the guard's prefix once and keeps the inner "instead"
+check_says handover "Blocked by the command guard: the script apply.sh runs a command it denies. In that script, it allows only reads for terraform, and the terraform arguments 'apply -auto-approve' are not a read. If a read answers what you need" 'bash apply.sh' "$scripts"
+check_says handover 'the script nested.sh runs a command it denies. In that script, the script sub/push.sh runs a command it denies. In that script, this command is on the dangerous-command denylist, under "6. rewriting remote git history (--force-with-lease stays allowed)"' 'bash nested.sh' "$scripts"
+check_says handover 'push with --force-with-lease instead' 'bash nested.sh' "$scripts"
 # The hand-over names the command the agent ran, not the script line; a
 # credential read in the script is explained only.
 printf '#!/bin/bash\nsecurity find-generic-password -w -s "db-$1" | pbcopy\n' > "$scripts/db-connect.sh"
@@ -776,6 +810,8 @@ check_ssh handover "ssh host 'bash -c \"kubectl delete pod x\"'"
 check_ssh handover "ssh jump 'ssh host \"terraform destroy\"'"
 check_ssh secret "ssh host 'security find-generic-password -w -s db'"
 check_ssh secret "ssh jump 'ssh host \"gcloud auth print-access-token\"'"
+check_says handover 'Blocked by the command guard: the command ssh runs on host is one it denies. On that host, this command is on the dangerous-command denylist, under "1. rm aimed at root' "ssh host 'rm -rf ~'"
+check_says secret "the command ssh runs on jump is one it denies. On that host, the command ssh runs on host is one it denies. On that host, this command reads a credential" "ssh jump 'ssh host \"gcloud auth print-access-token\"'"
 check_ssh allow "ssh host 'kubectl get pods'"
 check_ssh allow "ssh host 'uptime'"
 check_ssh allow 'ssh host'
@@ -802,6 +838,19 @@ if [ "$fallback" = "$listed" ]; then
 else
   fail=$((fail+1))
   echo "FAIL FALLBACK_CLIS in deny-dangerous.sh differs from the CLIs in readonly-clis.txt"
+fi
+
+# ---- an install without its read allowlist denies the guarded CLIs, reported once as broken ----
+mkdir "$work/broken"
+cp "$GUARD" "$(dirname "$GUARD")/dangerous-patterns.txt" "$(dirname "$GUARD")/credential-patterns.txt" "$work/broken/"
+reason=$(jq -nc '{tool_input: {command: "kubectl get pods"}, cwd: "/tmp"}' | "$work/broken/deny-dangerous.sh" |
+  jq -r 'select(.hookSpecificOutput.permissionDecision == "deny") | .hookSpecificOutput.permissionDecisionReason')
+if [[ $reason == "Blocked by the command guard: its read allowlist $work/broken/readonly-clis.txt is unreadable, so it denies every kubectl command, reads included. Tell the user once that the command guard's install is broken and needs reinstalling"* &&
+      $reason != *"and it over"* ]]; then
+  pass=$((pass+1))
+else
+  fail=$((fail+1))
+  echo "FAIL an unreadable read allowlist is not reported as a broken install: $reason"
 fi
 
 # ---- every credential pattern is a line of the denylist ----

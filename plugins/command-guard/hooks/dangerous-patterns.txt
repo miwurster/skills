@@ -77,8 +77,9 @@
 (^|[;&|[:space:]])glab[[:space:]]+auth[[:space:]]+token([[:space:]]|$)
 (^|[;&|[:space:]])glab[[:space:]]+token[[:space:]]+revoke([[:space:]]|$)
 
-# 12. Cloud reads that hand over a credential. The read allowlist lets these
-# verbs through by prefix (aws get-*, gcloud get-*), so they are denied here first.
+# 12. cloud reads that hand over a credential
+# The read allowlist lets these verbs through by prefix (aws get-*, gcloud get-*),
+# so they are denied here first.
 # aws --debug logs request headers, session token included.
 (^|[;&|[:space:]])aws[[:space:]][^;&|]*[[:space:]]([a-z0-9-]*-)?get-[a-z0-9-]*(token|password|credential|secret|login)
 (^|[;&|[:space:]])aws[[:space:]]([^;&|]*[[:space:]])?ssm[[:space:]][^;&|]*--with-decryption([[:space:]]|$)
@@ -96,14 +97,17 @@
 api\.render\.com/[^[:space:]"'|;&]*/(connection-info|env-vars|env-groups|secret-files)
 (^|[;&|[:space:]])render[[:space:]][^;&|]*--include-sensitive-connection-info([[:space:]=]|$)
 
-# 13. Rules 6 and 6b again for git with global options before the verb
-# (git -C <path> push, git -c k=v push), which the upstream patterns miss.
+# 13. rewriting remote git history, git options before push (--force-with-lease stays allowed)
+# 13 and 13b are rules 6 and 6b again for git with global options before the
+# verb (git -C <path> push, git -c k=v push), which the upstream patterns miss.
 (^|[;&|[:space:]])git[[:space:]]+-[^;&|]*[[:space:]]push[^;&|]*[[:space:]](-f|--force)([[:space:]]|$)
 (^|[;&|[:space:]])git[[:space:]]+-[^;&|]*[[:space:]]push[^;&|]*[[:space:]]\+[A-Za-z0-9._/-]
+
+# 13b. deleting remote branches/tags, git options before push
 (^|[;&|[:space:]])git[[:space:]]+-[^;&|]*[[:space:]]push[^;&|]*[[:space:]](--delete|-d)([[:space:]]|$)
 (^|[;&|[:space:]])git[[:space:]]+-[^;&|]*[[:space:]]push[^;&|]*[[:space:]]:[A-Za-z0-9._/-]
 
-# 14. Render CLI sessions straight into a running service or datastore: a
-# shell on the instance, or a database or Key Value client. Global flags such as
-# -o json or --confirm may stand before the subcommand.
+# 14. Render CLI sessions into a running service or datastore (ssh, psql, pgcli, kv-cli)
+# A shell on the instance, or a database or Key Value client. Global flags such
+# as -o json or --confirm may stand before the subcommand.
 (^|[;&|[:space:]])render([[:space:]]+-[^[:space:];&|]*([[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?)*[[:space:]]+(psql|pgcli|kv-cli|ssh)([[:space:]]|$)

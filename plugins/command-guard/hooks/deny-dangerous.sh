@@ -27,8 +27,10 @@
 #              the alternative; the agent goes on.
 #   hand over  denylist and read allowlist: PreToolUse JSON on stdout, deny, with
 #              the command for the user in systemMessage; the agent hands it over
-#              and ends its turn. A credential read is explained only, never
+#              and ends its turn, unless the reason names a command the guard
+#              allows instead. A credential read is explained only, never
 #              handed over: running it would put the secret into the conversation.
+#              An unreadable read allowlist is reported once, as a broken install.
 #
 # It is a seatbelt against accidents, NOT a sandbox against a malicious agent:
 # variable indirection (K=kubectl; $K apply) and python -c slip past regex.
@@ -113,33 +115,55 @@ deny_json() {
   exit 0
 }
 
-# A nested run (a script, an ssh command) reports to the run above it instead:
-# exit 2 = hand over, exit 3 = explain only, reason on stderr. The top run names
-# the command the agent ran.
+# A nested run (a script, an ssh command) reports to the run above it instead,
+# on stderr with the guard's prefix dropped, since the top run states it once:
+# exit 2 = hand over (reason, then the "instead" sentence on a line of its own),
+# exit 3 = explain only, exit 4 = broken install. The top run names the command
+# the agent ran.
+GUARD_PREFIX="Blocked by the command guard: "
 # The guard sees the command before the shell expands it, so a command with an
 # expansion may be one an exemption passes once its values are written out.
 EXPANSION_RE='\$[A-Za-z0-9_{(@*#?!]|`'
-EXPANSION_HINT='The guard checks the command before the shell expands it, so it cannot see what `$…` or `$(…)` stand for. If the command falls under one of the guard'\''s exemptions, send it again with every value written out. Otherwise hand it over.'
+EXPANSION_HINT='The guard checks the command before the shell expands it, so it cannot see what `$…` or `$(…)` stand for. If the written-out command is a read the guard allows, or a delete of dependabot-* or ci-fixers/* branches on origin, send it again with every value written out.'
+# The "instead" of a force push: --force-with-lease stays allowed (group 6).
+FORCE_PUSH_INSTEAD="If the push only replaces your own earlier push of this branch, push with --force-with-lease instead of --force, -f or a +branch refspec; the guard allows that."
 
+# Hands the command to the user. $1 = reason; $2 = an optional "instead"
+# sentence, which names only a command the guard itself allows; $3 set = the
+# block is one an exemption may lift, so a command with an expansion gets the hint.
 hand_over() {
-  local lead="Hand it over:"
-  [ "$SCRIPT_DEPTH" -gt 0 ] && { echo "$1" >&2; exit 2; }
-  [[ $CMD =~ $EXPANSION_RE ]] && lead="$EXPANSION_HINT To hand it over:"
+  local lead="Hand it over:" extra=""
+  [ "$SCRIPT_DEPTH" -gt 0 ] && { printf '%s\n%s' "${1#"$GUARD_PREFIX"}" "$2" >&2; exit 2; }
+  [ -n "$2" ] && extra=" $2"
+  [ -n "$3" ] && [[ $CMD =~ $EXPANSION_RE ]] && extra="$extra $EXPANSION_HINT"
+  [ -n "$extra" ] && lead="Otherwise, hand it over:"
   deny_json "Command guard blocked this command. To run it yourself: ! $CMD" \
-    "$1 $lead give the user the exact, complete command in a code block, to run themselves by typing ! followed by it in the Claude Code prompt, say in one sentence what it does, and end your turn there. As a subagent, put the command verbatim in your final report under 'Hand over', so the orchestrator passes it on."
+    "$1$extra $lead give the user the exact, complete command in a code block, to run themselves by typing ! followed by it in the Claude Code prompt, say in one sentence what it does, and end your turn there. As a subagent, put the command verbatim in your final report under 'Hand over', so the orchestrator passes it on."
 }
 
 explain_only() {
-  [ "$SCRIPT_DEPTH" -gt 0 ] && { echo "$1" >&2; exit 3; }
+  [ "$SCRIPT_DEPTH" -gt 0 ] && { printf '%s' "${1#"$GUARD_PREFIX"}" >&2; exit 3; }
   deny_json "Command guard blocked this command: it reads a credential." \
-    "$1 Explain to the user that the guard blocks reading this credential, and end your turn. As a subagent, say so in your final report, so the orchestrator passes it on."
+    "$1 If you need the credential only to authenticate a call, let the CLI that holds it make the call, such as gh api, or aws with its configured profile, so the secret stays out of the conversation. Otherwise, explain to the user that the guard blocks reading this credential, and end your turn there. As a subagent, say so in your final report, so the orchestrator passes it on."
 }
 
-# A nested run's verdict, exit code $1 with reason $2, as this run's own.
+# The read allowlist is unreadable, so every guarded CLI is denied: a broken
+# install, reported once rather than handed over command by command.
+broken_install() {
+  [ "$SCRIPT_DEPTH" -gt 0 ] && { printf '%s' "${1#"$GUARD_PREFIX"}" >&2; exit 4; }
+  deny_json "Command guard blocked this command: its install is broken." \
+    "$1 Tell the user once that the command guard's install is broken and needs reinstalling, then go on with the work that needs none of the CLIs it guards. As a subagent, say so in your final report, so the orchestrator passes it on."
+}
+
+# A nested run's verdict as this run's own: $1 = its exit code, $2 = this run's
+# lead-in, $3 = its stderr.
 nested_block() {
+  local reason=${3%%$'\n'*} instead=""
+  [[ $3 == *$'\n'* ]] && instead=${3#*$'\n'}
   case "$1" in
-    2) hand_over "$2" ;;
-    3) explain_only "$2" ;;
+    2) hand_over "$2$reason" "$instead" ;;
+    3) explain_only "$2$reason" ;;
+    4) broken_install "$2$reason" ;;
   esac
 }
 
@@ -546,7 +570,7 @@ inspect_script() {
     CMD=$text RUN_DIR=$dir
     check_command
   ) 2>&1 >/dev/null)
-  nested_block $? "Blocked by the command guard: the script $path runs a command the guard denies. $reason"
+  nested_block $? "Blocked by the command guard: the script $path runs a command it denies. In that script, " "$reason"
 }
 
 # Word $1 with one level of shell quoting removed, in UNQUOTED.
@@ -627,7 +651,7 @@ inspect_remote() {
     CMD=$REMOTE_CMD
     check_command
   ) 2>&1 >/dev/null)
-  nested_block $? "Blocked by the command guard: the command ssh runs on $SSH_HOST is one the guard denies. $reason"
+  nested_block $? "Blocked by the command guard: the command ssh runs on $SSH_HOST is one it denies. On that host, " "$reason"
 }
 
 # The guarded CLIs in CLIS, and the allowlist lines in ALLOW_CLI and ALLOW_RE.
@@ -646,14 +670,20 @@ load_allowlist() {
   done < "$ALLOW_FILE"
 }
 
-# The patterns of file $1, comment and blank lines left out, in PATTERNS.
+# The patterns of file $1, comment and blank lines left out, in PATTERNS, and
+# the group heading above each (# 6. …, # 6b. …), number kept, in PATTERN_GROUPS.
+GROUP_RE='^# ([0-9]+[a-z]?\. .*)$'
 read_patterns() {
-  local pattern
-  PATTERNS=()
+  local pattern group=""
+  PATTERNS=() PATTERN_GROUPS=()
   [ -r "$1" ] || return 0
   while IFS= read -r pattern; do
-    case "$pattern" in ''|\#*) continue ;; esac
+    case "$pattern" in
+      '') continue ;;
+      \#*) [[ $pattern =~ $GROUP_RE ]] && group=${BASH_REMATCH[1]}; continue ;;
+    esac
     PATTERNS[${#PATTERNS[@]}]=$pattern
+    PATTERN_GROUPS[${#PATTERN_GROUPS[@]}]=$group
   done < "$1"
 }
 
@@ -664,15 +694,15 @@ grep_any() {
   printf '%s\n' "$DENY_CMD" | grep -qE "${@/#/-e}" 2>/dev/null
 }
 
-# The first of the patterns in SEARCH from index $1 to before $2 that DENY_CMD
-# matches, in MATCHED. Halves the range with one grep per step, so a hit costs
-# a handful of greps, not one per pattern; a range grep cannot compile is
-# searched in its halves, down to the one pattern that fails on its own.
+# The index of the first of the patterns in SEARCH from index $1 to before $2
+# that DENY_CMD matches, in MATCHED_AT. Halves the range with one grep per step,
+# so a hit costs a handful of greps, not one per pattern; a range grep cannot
+# compile is searched in its halves, down to the one pattern that fails alone.
 first_in() {
   local lo=$1 hi=$2 mid status
   if [ $((hi - lo)) -eq 1 ]; then
     printf '%s\n' "$DENY_CMD" | grep -qE -- "${SEARCH[$lo]}" 2>/dev/null || return 1
-    MATCHED=${SEARCH[$lo]}
+    MATCHED_AT=$lo
     return 0
   fi
   mid=$(((lo + hi) / 2))
@@ -682,17 +712,17 @@ first_in() {
   first_in "$mid" "$hi"
 }
 
-# The pattern of file $1 that DENY_CMD matches, in MATCHED. One grep for all
-# patterns; only a hit, or a pattern grep cannot compile, goes on to name the
-# match.
+# The group heading of the pattern of file $1 that DENY_CMD matches, in GROUP. One grep for all patterns; only a hit, or a pattern grep
+# cannot compile, goes on to name the match.
 first_match() {
-  MATCHED=""
+  GROUP=""
   read_patterns "$1"
   SEARCH=("${PATTERNS[@]}")
   [ ${#SEARCH[@]} -gt 0 ] || return 1
   grep_any "${SEARCH[@]}"
   [ $? -ne 1 ] || return 1
-  first_in 0 ${#SEARCH[@]}
+  first_in 0 ${#SEARCH[@]} || return 1
+  GROUP=${PATTERN_GROUPS[$MATCHED_AT]}
 }
 
 # Inspects the command line in CMD, run in RUN_DIR, and exits: 0 allows it, any
@@ -730,9 +760,17 @@ SEGMENTS
     # Credential reads first, so a command that also matches another pattern is
     # still explained only.
     first_match "$CREDENTIALS_FILE" &&
-      explain_only "Blocked by the command guard: this command reads a credential (pattern $MATCHED in plugins/command-guard/hooks/credential-patterns.txt of miwurster/skills)."
-    first_match "$PATTERNS_FILE" &&
-      hand_over "Blocked by the command guard: this command is on the dangerous-command denylist (pattern $MATCHED in plugins/command-guard/hooks/dangerous-patterns.txt of miwurster/skills)."
+      explain_only "Blocked by the command guard: this command reads a credential, under \"$GROUP\" in plugins/command-guard/hooks/credential-patterns.txt of miwurster/skills."
+    if first_match "$PATTERNS_FILE"; then
+      reason="Blocked by the command guard: this command is on the dangerous-command denylist, under \"$GROUP\" in plugins/command-guard/hooks/dangerous-patterns.txt of miwurster/skills."
+      # Force pushes (6, 13) have a lease push to offer; remote deletes (6b, 13b)
+      # have the bot-branch exemption, which written-out values may meet.
+      case "${GROUP%%.*}" in
+        6|13) hand_over "$reason" "$FORCE_PUSH_INSTEAD" ;;
+        6b|13b) hand_over "$reason" "" exemption ;;
+        *) hand_over "$reason" ;;
+      esac
+    fi
   fi
 
   # --- polling a background task: the harness already notifies on completion -
@@ -767,7 +805,7 @@ SEGMENTS
     *'${('*)
       strip_heredocs "$CMD" "$WRAPPERS"
       if printf '%s\n' "$STRIPPED" | grep -qE -- "$UNCHECKABLE"; then
-        echo "Blocked by the command guard: Claude Code cannot parse zsh's \${(f)…} expansion, so this command would wait on a permission prompt. To pass a list of words to a command, pipe them into xargs, as in \`git diff --name-only | xargs pnpm prettier --write\`, or write the words out; then go on." >&2
+        echo "Blocked by the command guard: Claude Code cannot parse zsh's \${(flags)…} expansion, such as \${(f)…}, so this command would wait on a permission prompt. Write the words out, or pipe them into xargs, as in \`git diff --name-only | xargs pnpm prettier --write\`; then go on." >&2
         exit 2
       fi ;;
   esac
@@ -803,7 +841,7 @@ SEGMENTS
         if [ $? -ne 1 ]; then
           for cli in $CLIS; do
             printf '%s\n' "$segment" | grep -qE -- "(^|[^A-Za-z0-9_-])$cli([^A-Za-z0-9_-]|$)" &&
-              hand_over "Blocked by the command guard: a $cli command inside '$command' cannot be inspected, so it is denied."
+              hand_over "Blocked by the command guard: it cannot see the $cli command that '$command' runs." "If that $cli command is a read, run it on its own instead, outside '$command' and with every argument written out, so the guard can check it."
           done
         fi
         continue ;;
@@ -813,7 +851,7 @@ SEGMENTS
       [ "$command" = "$cli" ] || continue
 
       [ -r "$ALLOW_FILE" ] ||
-        hand_over "Blocked by the command guard: the read allowlist ($ALLOW_FILE) is unreadable, so every $cli command is denied."
+        broken_install "Blocked by the command guard: its read allowlist $ALLOW_FILE is unreadable, so it denies every $cli command, reads included."
 
       strip_flags "$COMMAND_AT"
       args=$ARGS
@@ -823,7 +861,7 @@ SEGMENTS
       done
 
       [ ${#allow[@]} -gt 0 ] && printf '%s\n' "$args" | grep -qE "${allow[@]}" ||
-        hand_over "Blocked by the command guard: only reads are allowed for $cli, and '$cli $args' is not one of them."
+        hand_over "Blocked by the command guard: it allows only reads for $cli, and the $cli arguments '$args' are not a read." "If a read answers what you need, run that read instead; the reads it allows are the $cli lines of $ALLOW_FILE." exemption
     done
   done <<SEGMENTS
 $SEGMENTS
