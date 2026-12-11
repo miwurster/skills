@@ -99,4 +99,4 @@ A change can pass one axis and fail another:
 - Code that is correct for every honest caller but trusts a hostile one → **Correctness pass, Security fail.**
 
 Reporting them separately stops one axis from masking another.
-Each axis file names what belongs to its neighbours, so a finding lands on one axis only.
+Each axis file names what belongs to its neighbors, so a finding lands on one axis only.

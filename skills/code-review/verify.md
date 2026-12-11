@@ -21,7 +21,7 @@ For each finding:
      Red confirms it and upgrades it to `executed`, with the check added to its Evidence as findings.md describes; green refutes it.
      Where its Evidence says the check stays unrun, settle it by reading.
    - `read`: reread the cited source, the quoted spec line against the spec you were given, and any cited **Rule**, and try the strongest counter-reading under which the code is right.
-     A finding with no Rule is `confirmed` when the cited code shows the shape its Claim describes; disagreement with the judgement is no refutation.
+     A finding with no Rule is `confirmed` when the cited code shows the shape its Claim describes; disagreement with the judgment is no refutation.
 3. Set **Status** with its **Basis**:
    - `confirmed`: your refutation attempt failed; the Basis names it: the check that went red for `executed`, the counter-reading you tried and rejected for a finding settled by reading.
    - `refuted`: the check went green, the cited code does not say what the claim says, or the rule does not apply.

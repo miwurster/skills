@@ -15,7 +15,7 @@ List findings most severe first, one block each.
   A requirement the diff never implements has no line: its evidence is the quoted spec line.
   An `executed` finding adds the check's full source, the command that runs it, and the captured output that shows it red, so another agent can recreate it.
 - **Rule**: the rule the finding enforces, cited by file and rule, or by the axis rule's name.
-  Leave the field out when the finding rests on judgement alone.
+  Leave the field out when the finding rests on judgment alone.
 - **Direction**: the sketched fix, far enough that a reader can judge it without asking.
   An `inferred` finding also names the check that would turn it `executed`, or why none can run.
 - **Status**: `confirmed`, `refuted`, or `unresolved`, with a one-line **Basis**.
