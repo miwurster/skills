@@ -55,11 +55,12 @@ Scope is the files or diff the user names; otherwise the diff against `main`, wo
    Check every decision record's why against the repo's ADRs, and note each one no ADR covers.
 3. **Reshape** every `RESHAPE` flag in scope with the smallest change that makes the code say it.
    A reshape whose root cause lies outside scope, or that outgrows the change, becomes an issue candidate.
-4. **Encode, record, and file**, with the user's approval, asked in one go.
-   For each constraint, offer the cheapest in-scope test, type, or lint rule that enforces it.
+4. **Encode, record, and file.**
+   For each constraint, write the cheapest in-scope test, type, or lint rule that enforces it, make the rule break once, watch the encoding go red, restore the code byte for byte, and delete the comment.
+   A constraint with no in-scope encoding is deleted, and its rule reported as open.
+   ADRs record the user's decisions and issues are visible to others, so ask the user in one go before writing or filing either.
    For each uncovered why, offer a new ADR or an amendment to the ADR closest to it.
    For each issue candidate, offer an issue naming the hack and the code it lives in.
-   For an approved encoding, write it, make the rule break once, watch the encoding go red, restore the code byte for byte, and delete the comment.
    Write an approved ADR and file an approved issue as the repo's `AGENTS.md` or `CLAUDE.md` describes.
-   Delete every other constraint, and report its rule, every unrecorded why, and every unfiled issue candidate as open.
+   Report every unrecorded why and every unfiled issue candidate as open.
 5. **Report** in the chat: deletions per category, restores, reshapes, encodings, ADRs written, issues filed, and what stays open.
