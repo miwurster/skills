@@ -16,7 +16,7 @@ shift
 if [ "$target" = "--user" ]; then
   skills="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"
 else
-  [ -d "$target/.git" ] || { echo "not a git repo: $target" >&2; exit 1; }
+  [ -e "$target/.git" ] || { echo "not a git repo: $target" >&2; exit 1; }
   skills="$target/.claude/skills"
 fi
 
