@@ -10,7 +10,7 @@ The spec and ticket references, the tracker doc, every worktree and every check 
 The goal is the entire spec implemented on a single **integration branch**, landed as one PR that closes the spec and every ticket.
 The tickets form a **task graph** of blocking relationships, so a **frontier** of tickets is always ready to grab.
 
-Start every subagent with a fresh context window, briefed with the absolute paths of the repo and of the worktree it works in.
+Delegate all hands-on work, debugging included, to subagents, each started with a fresh context window and briefed with the absolute paths of the repo and of the worktree it works in.
 Keep communication to and from subagents sparse: pass **context pointers** to the spec, tickets and commits in place of their content.
 Run **implementer subagents** in the background, for maximum concurrency.
 Hold every brief and every review fix to this: every new or changed test passes the Authoring gate of the `test-audit` skill, and every comment the Categories of the `no-comments` skill.
