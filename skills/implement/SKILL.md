@@ -19,7 +19,7 @@ Catch up this way before the review, before opening the PR, and whenever a push 
 
 Build with the `tdd` skill at the seams the spec's Testing Decisions assign, and change existing tests only as they say.
 Without a spec, read the tests that cover the code you touch and pick the seam yourself: the interface of the deepest module that owns the behavior.
-For a bug, first write a test at that seam that goes red on the bug, then change the code.
+For a bug, first reproduce it end to end as a user hits it, then write a test at that seam that goes red on it, then change the code.
 Every new or changed test passes the Authoring gate of the `test-audit` skill, and every comment the Categories of the `no-comments` skill.
 
 Once the work builds green and is committed and pushed, run the `code-review` skill since the fixed point, and act on each finding its report shows in full by its Status:
