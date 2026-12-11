@@ -34,8 +34,9 @@ Catch up this way where the steps say, and whenever a push of the integration br
    - tick the ticket's checkboxes once their criteria hold;
    - comment every decision it had to invent on the spec, each with what it chose and why;
    - commit to `ticket-<N>` and rebase it onto the integration branch tip before reporting done.
-4. Once an implementer completes, a **merger subagent** in the integration branch's worktree fast-forwards it to the implementer's local `ticket-<N>` branch, which every worktree of the repo shares, with `git merge --ff-only`, and pushes it.
-   When the fast-forward fails because another ticket landed meanwhile, it rebases `ticket-<N>` onto the new tip and fast-forwards again.
+4. Once an implementer completes, land its ticket yourself: landing coordinates the integration branch, so it is no hands-on work to delegate.
+   In the integration branch's worktree, fast-forward it to the implementer's local `ticket-<N>` branch, which every worktree of the repo shares, with `git merge --ff-only`, and push it.
+   When the fast-forward fails because another ticket landed meanwhile, rebase `ticket-<N>` onto the new tip in that ticket's worktree and fast-forward again; hand a rebase that conflicts to a subagent in that worktree.
    The integration branch's history stays linear, so the PR lands with Rebase and merge.
 5. When a landed ticket widens the frontier, start implementers for the newly ready tickets.
 6. Once every ticket has landed, catch up the integration branch with the default branch, run every verification check the repo names on it, then run the `code-review` skill since `origin/<default>`.
