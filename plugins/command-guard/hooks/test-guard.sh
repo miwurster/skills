@@ -681,6 +681,10 @@ check allow 'while ! nc -z localhost 5432; do sleep 1; done'
 check allow 'cat /tmp/claude-1000/-home-me-proj/0b1c2d3e/tasks/b54b82yur.output'
 check allow 'tail -50 /tmp/claude-1000/-home-me-proj/0b1c2d3e/tasks/b54b82yur.output'
 check allow 'grep -E "^verify=" /private/tmp/claude-502/-Users-me-proj/abc/tasks/bx1.output'
+# a loop that is only quoted data never runs
+check allow "echo 'until grep -q done /tmp/claude-1000/p/s/tasks/b1.output; do sleep 5; done' > /tmp/note.txt"
+check allow "git commit -m 'docs: wait for the notification, not until grep -q x /tmp/claude-1000/p/s/tasks/b1.output; do sleep 5; done'"
+check rewrite "F=\"/tmp/claude-1000/p/s/tasks/b1.output\"; until grep -q done \"\$F\"; do sleep 5; done"
 
 # ---- a shell script the command runs is read and guarded too ----
 scripts=$work/scripts

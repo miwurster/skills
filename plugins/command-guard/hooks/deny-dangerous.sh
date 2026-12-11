@@ -739,6 +739,8 @@ SEGMENTS
   # An until/while loop that sleeps, in a command naming a Claude Code background
   # task's output file (<claude temp dir>/…/tasks/<id>.output), directly or via a
   # variable set in the same command. A one-shot cat or tail of the file passes.
+  # A loop inside quoted data (echo '…', a commit message) never runs, so the
+  # loop and sleep are looked for with that data dropped.
   # A script body is not what Claude Code parses or polls with, so the poll and
   # stage 3 checks are for the command line alone.
   [ "$SCRIPT_DEPTH" -gt 0 ] && CHECK_CMD="" || CHECK_CMD=$CMD
@@ -746,9 +748,13 @@ SEGMENTS
     *tasks/*.output*)
       strip_heredocs "$CMD" "$WRAPPERS"
       POLL_CMD=$STRIPPED
-      if printf '%s\n' "$POLL_CMD" | grep -qE -- "$TASK_OUTPUT_RE" &&
-         printf '%s\n' "$POLL_CMD" | grep -qE -- "$POLL_LOOP_RE" &&
-         printf '%s\n' "$POLL_CMD" | grep -qE -- "$SLEEP_RE"; then
+      if printf '%s\n' "$POLL_CMD" | grep -qE -- "$TASK_OUTPUT_RE"; then
+        LOOP_CMD=$(drop_data_quotes "$POLL_CMD")
+      else
+        LOOP_CMD=""
+      fi
+      if printf '%s\n' "$LOOP_CMD" | grep -qE -- "$POLL_LOOP_RE" &&
+         printf '%s\n' "$LOOP_CMD" | grep -qE -- "$SLEEP_RE"; then
         echo "Blocked by the command guard: this loop polls a background task's output file. The task notifies you when it finishes; wait for that notification, then read the output file once." >&2
         exit 2
       fi ;;
