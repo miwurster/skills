@@ -11,7 +11,7 @@ List findings most severe first, one block each.
   The verifier rates it fresh; where its rating differs, the report shows both: `major (verifier: minor)`.
 - **Claim**: one sentence stating the defect.
 - **Evidence kind**: `executed`, `read`, or `inferred`, defined under _Evidence kinds_.
-- **Evidence**: `file:line` references into the source as it stands at `HEAD`; open every file you cite and take the line number from the file, never from the diff.
+- **Evidence**: `file:line` references into the source as it stands in the working tree; open every file you cite and take the line number from the file, never from the diff.
   A requirement the diff never implements has no line: its evidence is the quoted spec line.
   An `executed` finding adds the check's full source, the command that runs it, and the captured output that shows it red, so another agent can recreate it.
 - **Rule**: the rule the finding enforces, cited by file and rule, or by the axis rule's name.
@@ -27,7 +27,7 @@ An axis with nothing to report says so in one line.
 
 ## Evidence kinds
 
-- `executed`: a check you ran against `HEAD` goes red on the defect.
+- `executed`: a check you ran against the working tree goes red on the defect.
 - `read`: the defect is in what the source or spec says, settled by reading it: a breached documented standard, a missing requirement, a missing test, a hard-coded secret, an altered signature.
 - `inferred`: runtime behavior concluded from reading code, without running it.
 
@@ -41,7 +41,9 @@ A check that errors before its assertion (a missing dependency, an import error)
 
 Run it in a throwaway worktree, so the checkout under review stays as it stands:
 
-1. `tmp=$(mktemp -d)`, then `git -C <repo> -c core.hooksPath=/dev/null worktree add --detach "$tmp" HEAD` and `git -C "$tmp" submodule update --init --recursive`.
+1. `tmp=$(mktemp -d)` and `rev=$(git -C <repo> stash create)`, then `git -C <repo> -c core.hooksPath=/dev/null worktree add --detach "$tmp" "${rev:-HEAD}"` and `git -C "$tmp" submodule update --init --recursive`.
+   Copy the untracked files in: `git -C <repo> ls-files -z --others --exclude-standard | rsync -a --from0 --files-from=- <repo>/ "$tmp"/`.
+   The worktree now holds the working tree under review, uncommitted work included.
    Installing dependencies from the repo's lockfile is allowed; other network access is not.
 2. Write the check by absolute path under `$tmp`, and run it with `$tmp` as the working directory, with the repo's own test runner where one fits.
 3. `git -C <repo> worktree remove --force "$tmp"`, whatever the outcome.

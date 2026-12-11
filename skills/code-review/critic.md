@@ -5,7 +5,7 @@ Report in the format of [findings.md](findings.md); the critic reports and fixes
 
 ## Input
 
-You get the diff command, the commit list, and the Claims of every axis finding.
+You get both diff commands, the commit list, and the Claims of every axis finding.
 Those Claims are known: find what is missing from that list.
 A finding that restates a known Claim adds nothing; report only a defect none of them names.
 

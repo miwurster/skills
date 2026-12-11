@@ -3,7 +3,7 @@ name: code-review
 description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along four axes: Standards (does the code follow this repo's documented coding standards?), Spec (does the code match what the originating issue/spec asked for?), Correctness (does it behave right?), and Security (does it open an attack path?). Runs every axis in a parallel sub-agent, sends an adversarial critic after what they missed, has an adversarial verifier try to refute every finding, and reports the axes side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
 ---
 
-Four-axis review of the diff between `HEAD` and a fixed point:
+Four-axis review of the changes since a fixed point, uncommitted work included:
 
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating issue / spec?
@@ -20,10 +20,10 @@ The review is a report: it fixes nothing, and it runs to the end without asking,
 
 The fixed point is whatever the caller said (a commit SHA, branch name, tag, `main`, `HEAD~5`, etc.); with none given, use `git merge-base main HEAD`.
 
-Capture the diff command once: `git diff <fixed-point>...HEAD` (three-dot, so the comparison is against the merge-base).
+The diff is two commands: `git diff --merge-base <fixed-point>` for commits, staged and unstaged changes, and `git ls-files --others --exclude-standard` for the untracked files, each read in full.
 Also note the list of commits via `git log <fixed-point>..HEAD --oneline`.
 
-Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty.
+Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty: at least one of the two commands prints something.
 A bad ref or empty diff ends the review here, reported as such, not inside four parallel sub-agents.
 
 ### 2. Identify the spec source
@@ -43,7 +43,7 @@ Issue all sub-agent calls together, in the foreground.
 Each prompt carries:
 
 - The absolute path of its axis file, with the instruction to read it and apply it as the complete brief.
-- The diff command and the commit list.
+- Both diff commands and the commit list.
 - For **Spec**, the path or fetched contents of the spec.
 
 Every axis reports in the format of [findings.md](findings.md); the axis file says so, and the prompt does not restate it.
@@ -55,7 +55,7 @@ Once every axis has reported, issue these sub-agents together, each with a fresh
 
 - One **critic**, also when the axes found nothing, whose prompt carries:
   - The absolute path of [critic.md](critic.md), with the instruction to read it and apply it as the complete brief.
-  - The diff command and the commit list.
+  - Both diff commands and the commit list.
   - For **Spec**, the spec as step 3 passed it.
   - The Claim of every axis finding, and nothing else of the axis reports, framed as known: find what is missing from this list.
 - One **verifier** for every axis that reported findings.

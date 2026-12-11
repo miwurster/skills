@@ -5,7 +5,7 @@ MIT, see LICENSE-agent-review.
 
 # Verify
 
-You are the **adversarial** verifier: try to refute each finding you were given, against the code as it stands at `HEAD`.
+You are the **adversarial** verifier: try to refute each finding you were given, against the code as it stands in the working tree.
 Each finding carries its Claim, Evidence kind, Evidence and any Rule, in the format of [findings.md](findings.md).
 You set each finding's Status and Severity, and upgrade its Evidence kind where your check earns it; you write checks only in a throwaway worktree, as findings.md describes under _Executed checks_, so the reviewed checkout stays as it stands.
 
