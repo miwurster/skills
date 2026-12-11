@@ -1,6 +1,7 @@
 # code-review
 
 Adapted from `skills/engineering/code-review/` in [mattpocock/skills](https://github.com/mattpocock/skills) at `5863806`, under the MIT license in [LICENSE](LICENSE).
+Upstream `793bb19`, reviewing uncommitted work, is ported in our own wording.
 
 Two axis files are rewritten from further sources, each under its own MIT license:
 
