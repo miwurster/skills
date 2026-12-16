@@ -5,7 +5,8 @@ disable-model-invocation: true
 ---
 
 You are given a spec whose tickets describe how to implement it.
-The arguments may also name a **repo**, such as `in web-app`; the repo is that one, found the way the session's home repo lists its repos, and otherwise the repo of the working directory.
+The arguments may also name a **repo**, such as `in web-app`: a path, or the name of a repo the session knows or that sits beside the working directory's repo.
+Without one, the repo is the working directory's.
 The spec and ticket references, the tracker doc, every worktree and every check belong to the repo.
 The goal is the entire spec implemented on a single **integration branch**, landed as one PR that closes the spec and every ticket.
 The tickets form a **task graph** of blocking relationships, so a **frontier** of tickets is always ready to grab.
@@ -46,7 +47,7 @@ Catch up this way where the steps say, and whenever a push of the integration br
 
    A person decides only product behavior a ticket leaves open, a trade-off between two documented rules, or a departure from a ticket's wording.
    Comment on the spec the review's tally, such as `12 findings, 5 confirmed, 4 fixed, 2 need your decision`, and every finding left for a person in full.
-8. Catch up with the default branch again, then open the PR for the integration branch, marked as closing the spec and every ticket on merge; the session's home repo says how a PR is opened and written.
+8. Catch up with the default branch again, then open the PR for the integration branch, marked as closing the spec and every ticket on merge.
 9. Remove every worktree with its local branch, the integration branch's included.
 
 Done when every ticket's acceptance criteria hold and are ticked, every verification check passes on the integration branch as last pushed, the PR is open with a body that matches its final diff, every ticket reads as awaiting human review, and no worktree or local branch of this run remains.

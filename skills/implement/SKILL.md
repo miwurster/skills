@@ -5,7 +5,8 @@ disable-model-invocation: true
 ---
 
 The arguments name a **source**: a ticket reference, such as `#14` or `PSD-123`, or else **this**: the work the arguments name, as this session decided it.
-The arguments may also name a **repo**, such as `in web-app`; the repo is that one, found the way the session's home repo lists its repos, and otherwise the repo of the working directory.
+The arguments may also name a **repo**, such as `in web-app`: a path, or the name of a repo the session knows or that sits beside the working directory's repo.
+Without one, the repo is the working directory's.
 The ticket reference, the tracker doc, the worktree and every check belong to the repo.
 
 For a ticket, claim it per the repo's tracker doc, then read its parent spec if it has one.
@@ -31,6 +32,6 @@ Once the work builds green and is committed and pushed, run the `code-review` sk
 A person decides only product behavior the ticket leaves open, a trade-off between two documented rules, or a departure from the ticket's wording or this session's decision.
 Decide every other judgment call the ticket, spec or session leaves open, and keep going.
 Record each with what you chose and why, together with the review's tally, such as `12 findings, 5 confirmed, 4 fixed, 2 need your decision`, and every finding left for a person in full: as a comment on the parent spec, else on the ticket, and for `this` in your final report in the chat.
-Once the review fixes are pushed, catch up with the default branch, run every verification check the repo names yourself, once, and push; then open the PR for the branch, marked as closing the ticket on merge if there is one, then remove the worktree and its local branch; the session's home repo says how a PR is opened and written.
+Once the review fixes are pushed, catch up with the default branch, run every verification check the repo names yourself, once, and push; then open the PR for the branch, marked as closing the ticket on merge if there is one, then remove the worktree and its local branch.
 
 Done when every verification check the repo names passes on the pushed work, the review fixes are committed and pushed, the PR is open with a body that matches its final diff, no worktree or local branch of this run is left, and a ticket has every acceptance criterion holding and ticked and reads as awaiting human review.
