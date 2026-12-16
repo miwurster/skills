@@ -44,6 +44,7 @@ Each prompt carries:
 
 - The absolute path of its axis file, with the instruction to read it and apply it as the complete brief.
 - Both diff commands and the commit list.
+- For **Standards**, the absolute path of the `no-comments` skill's `SKILL.md`, and for **Correctness** that of the `test-audit` skill: each sits in a sibling folder of this skill's base directory.
 - For **Spec**, the path or fetched contents of the spec.
 
 Every axis reports in the format of [findings.md](findings.md); the axis file says so, and the prompt does not restate it.
@@ -57,6 +58,7 @@ Once every axis has reported, issue these sub-agents together, each with a fresh
   - The absolute path of [critic.md](critic.md), with the instruction to read it and apply it as the complete brief.
   - Both diff commands and the commit list.
   - For **Spec**, the spec as step 3 passed it.
+  - The absolute paths of the `no-comments` and `test-audit` skills, as in step 3.
   - The Claim of every axis finding, and nothing else of the axis reports, framed as known: find what is missing from this list.
 - One **verifier** for every axis that reported findings.
 
@@ -67,6 +69,7 @@ Every verifier prompt carries:
 
 - The absolute path of [verify.md](verify.md), with the instruction to read it and apply it as the complete brief.
 - The fixed point.
+- The absolute path of each skill a finding's Rule cites, as in step 3.
 - Each finding's Claim, Evidence kind, Evidence and Rule, and no other field.
 - For **Spec** findings, the spec as step 3 passed it.
 
